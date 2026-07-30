@@ -103,6 +103,7 @@ type AppSidebarProps = {
     | "channel"
     | "messages"
     | "agents"
+    | "brain"
     | "workflows"
     | "pulse"
     | "projects";

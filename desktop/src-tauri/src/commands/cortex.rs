@@ -7,7 +7,11 @@
 
 use std::path::Path;
 
+use buzz_core_pkg::kind::KIND_LONG_FORM;
 use serde::Serialize;
+use tauri::State;
+
+use crate::{app_state::AppState, relay::query_relay};
 
 /// One markdown file from the Cortex vault: its path relative to the vault
 /// root (forward-slash separated) and its full content.
@@ -62,6 +66,49 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<CortexFile>) -> Result<(), Str
 #[tauri::command]
 pub async fn read_cortex(path: String) -> Result<Vec<CortexFile>, String> {
     read_cortex_files(Path::new(&path))
+}
+
+/// Synthesize a `CortexFile` from a relay brain note (kind 30023) so it flows
+/// through the same vault-extraction pipeline as an on-disk note. `key` (the
+/// note's `d` tag or id) becomes the filename → its entity self-name; `t` tags
+/// become the `topic` facet.
+pub fn relay_brain_cortex_file(key: &str, tags: &[String], content: &str) -> CortexFile {
+    let tag_list = tags.join(", ");
+    CortexFile {
+        path: format!("relay/{key}.md"),
+        content: format!("---\ntype: knowledge\ntags: [{tag_list}]\n---\n{content}"),
+    }
+}
+
+/// Tauri command: read brain-bearing notes from the relay (the relay half of the
+/// Brain view's dual source). Long-form notes (kind 30023) are the shared
+/// knowledge surface; each is mapped to a `CortexFile` for the same pipeline.
+#[tauri::command]
+pub async fn read_relay_brain(state: State<'_, AppState>) -> Result<Vec<CortexFile>, String> {
+    let filter = serde_json::json!({ "kinds": [KIND_LONG_FORM], "limit": 2000 });
+    let events = query_relay(&state, &[filter]).await?;
+
+    let mut out = Vec::new();
+    for ev in events {
+        if ev.verify().is_err() {
+            continue;
+        }
+        let key = ev
+            .tags
+            .iter()
+            .find(|t| t.kind().to_string() == "d")
+            .and_then(|t| t.content())
+            .map(str::to_string)
+            .unwrap_or_else(|| ev.id.to_hex());
+        let tags: Vec<String> = ev
+            .tags
+            .iter()
+            .filter(|t| t.kind().to_string() == "t")
+            .filter_map(|t| t.content().map(str::to_string))
+            .collect();
+        out.push(relay_brain_cortex_file(&key, &tags, &ev.content));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

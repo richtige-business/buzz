@@ -6,6 +6,7 @@
  */
 
 import {
+  type CortexFile,
   type Graph,
   type LayoutResult,
   cortexToFacetNodes,
@@ -13,18 +14,26 @@ import {
   layout,
 } from "@/features/brain/engine";
 import { getCortexPath } from "./cortexPath.ts";
-import { readCortex } from "./readCortex.ts";
+import { mergeCortexFiles } from "./mergeCortexFiles.ts";
+import { readCortex, readRelayBrain } from "./readCortex.ts";
 
 export interface BrainGraph {
   graph: Graph;
   layout: LayoutResult;
 }
 
-/** Read the vault at `path` and derive the laid-out facet graph. */
+/**
+ * Dual-source load: read the local vault at `path` AND brain notes from the relay,
+ * merge them (local wins), then derive the laid-out facet graph. The relay half is
+ * best-effort — a relay error falls back to local-only so the view works offline.
+ */
 export async function loadBrainGraph(
   path: string = getCortexPath(),
 ): Promise<BrainGraph> {
-  const files = await readCortex(path);
-  const graph = derive(cortexToFacetNodes(files));
+  const [local, relay] = await Promise.all([
+    readCortex(path),
+    readRelayBrain().catch(() => [] as CortexFile[]),
+  ]);
+  const graph = derive(cortexToFacetNodes(mergeCortexFiles(local, relay)));
   return { graph, layout: layout(graph) };
 }

@@ -731,6 +731,7 @@ pub fn run() {
             get_canvas,
             set_canvas,
             read_cortex,
+            read_relay_brain,
             get_feed,
             search_messages,
             send_channel_message,

@@ -5,7 +5,7 @@ import {
   loadBrainGraph,
 } from "@/features/brain/lib/buildBrainGraph";
 import { getCortexPath, setCortexPath } from "@/features/brain/lib/cortexPath";
-import { BrainGraphSvg } from "./BrainGraphSvg";
+import { BrainGraphFlow } from "./BrainGraphFlow";
 
 type State =
   | { status: "loading" }
@@ -89,7 +89,7 @@ export function BrainScreen() {
               No cortex notes found at this path.
             </div>
           ) : (
-            <BrainGraphSvg data={state.data} />
+            <BrainGraphFlow data={state.data} />
           ))}
       </div>
     </div>

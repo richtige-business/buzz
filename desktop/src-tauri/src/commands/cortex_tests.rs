@@ -66,3 +66,23 @@ fn missing_directory_is_an_error() {
     let missing = std::path::Path::new("/no/such/cortex/vault/xyz");
     assert!(read_cortex_files(missing).is_err());
 }
+
+#[test]
+fn relay_note_becomes_a_frontmattered_cortex_file() {
+    let f = relay_brain_cortex_file(
+        "deins-vision",
+        &["deins".to_string(), "vision".to_string()],
+        "# Deins\n\nbody",
+    );
+    // Keyed under relay/ so it never collides with an on-disk note path.
+    assert_eq!(f.path, "relay/deins-vision.md");
+    // Frontmatter must exist (the extractor skips files without it) and carry the
+    // t-tags as topic facet values.
+    assert!(
+        f.content.starts_with("---\n"),
+        "no frontmatter: {}",
+        f.content
+    );
+    assert!(f.content.contains("tags: [deins, vision]"));
+    assert!(f.content.contains("# Deins"));
+}
