@@ -6,6 +6,7 @@ import { TopChromeInsetHeader } from "@/shared/layout/TopChromeInsetHeader";
 
 type ViewLoadingFallbackKind =
   | "agents"
+  | "brain"
   | "channel"
   | "forum"
   | "projects"
