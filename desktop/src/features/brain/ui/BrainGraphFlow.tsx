@@ -26,6 +26,13 @@ const KIND_COLOR: Record<NodeKind, string> = {
 
 const HUB_COLOR = "#64748b";
 
+/**
+ * The layout emits small radii (~6px) relative to its ~108u node spacing, so a
+ * raw fitView shrinks somas to dots. Scaling the rendered soma up restores the
+ * chunky node-to-spacing ratio of the original visualizer.
+ */
+const NODE_SCALE = 6;
+
 type FacetNodeData = { title: string; color: string; d: number };
 
 /** A soma: a coloured disc sized by the layout radius. Handles are hidden — the
@@ -73,14 +80,17 @@ export function BrainGraphFlow({ data }: { data: BrainGraph }) {
     const titleOf = new Map(graph.nodes.map((n) => [n.id, n.title]));
     return layout.placed.map((p) => {
       const kind = kindOf.get(p.id);
+      const d = p.r * NODE_SCALE;
       return {
         id: p.id,
         type: "facet",
-        position: { x: p.x, y: p.y },
+        // Layout gives soma centres; React Flow positions top-left, so offset by
+        // half the diameter to keep the soma centred on its point (edges align).
+        position: { x: p.x - d / 2, y: p.y - d / 2 },
         data: {
           title: titleOf.get(p.id) ?? p.id,
           color: kind ? KIND_COLOR[kind] : HUB_COLOR,
-          d: p.r * 2,
+          d,
         },
         draggable: false,
         selectable: false,
@@ -113,7 +123,9 @@ export function BrainGraphFlow({ data }: { data: BrainGraph }) {
         edges={edges}
         nodeTypes={nodeTypes}
         fitView
-        minZoom={0.02}
+        fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+        minZoom={0.05}
+        maxZoom={6}
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
