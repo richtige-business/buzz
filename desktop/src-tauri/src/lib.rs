@@ -730,6 +730,7 @@ pub fn run() {
             leave_channel,
             get_canvas,
             set_canvas,
+            read_cortex,
             get_feed,
             search_messages,
             send_channel_message,

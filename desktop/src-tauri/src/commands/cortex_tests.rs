@@ -1,0 +1,68 @@
+// Tests for commands/cortex.rs — the pure `read_cortex_files` vault walker.
+// No Tauri, no relay: exercise the filesystem walk over a temp vault.
+
+use super::*;
+use std::fs;
+use tempfile::tempdir;
+
+/// Build a temp vault:
+///   root/a.md            "alpha"
+///   root/notes/b.md      "bravo"
+///   root/notes/deep/c.md "charlie"
+///   root/ignore.txt      "nope"        (non-markdown → excluded)
+///   root/notes/pic.png   (bytes)       (non-markdown → excluded)
+fn make_vault() -> tempfile::TempDir {
+    let dir = tempdir().expect("tempdir");
+    let root = dir.path();
+    fs::create_dir_all(root.join("notes/deep")).expect("mkdirs");
+    fs::write(root.join("a.md"), "alpha").expect("a.md");
+    fs::write(root.join("notes/b.md"), "bravo").expect("b.md");
+    fs::write(root.join("notes/deep/c.md"), "charlie").expect("c.md");
+    fs::write(root.join("ignore.txt"), "nope").expect("ignore.txt");
+    fs::write(root.join("notes/pic.png"), [0u8, 1, 2, 3]).expect("pic.png");
+    dir
+}
+
+#[test]
+fn reads_nested_markdown_with_content() {
+    let vault = make_vault();
+    let files = read_cortex_files(vault.path()).expect("read ok");
+
+    let get = |p: &str| {
+        files
+            .iter()
+            .find(|f| f.path == p)
+            .map(|f| f.content.as_str())
+    };
+    assert_eq!(get("a.md"), Some("alpha"));
+    assert_eq!(get("notes/b.md"), Some("bravo"));
+    assert_eq!(get("notes/deep/c.md"), Some("charlie"));
+}
+
+#[test]
+fn ignores_non_markdown_files() {
+    let vault = make_vault();
+    let files = read_cortex_files(vault.path()).expect("read ok");
+
+    assert_eq!(files.len(), 3, "only the three .md files, got: {files:?}");
+    assert!(files.iter().all(|f| f.path.ends_with(".md")));
+}
+
+#[test]
+fn paths_are_root_relative_forward_slash() {
+    let vault = make_vault();
+    let files = read_cortex_files(vault.path()).expect("read ok");
+
+    // No absolute paths, no leading slash, forward slashes only.
+    for f in &files {
+        assert!(!f.path.starts_with('/'), "not root-relative: {}", f.path);
+        assert!(!f.path.contains('\\'), "backslash in path: {}", f.path);
+    }
+    assert!(files.iter().any(|f| f.path == "notes/deep/c.md"));
+}
+
+#[test]
+fn missing_directory_is_an_error() {
+    let missing = std::path::Path::new("/no/such/cortex/vault/xyz");
+    assert!(read_cortex_files(missing).is_err());
+}
