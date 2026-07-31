@@ -5,6 +5,14 @@ import {
   readCortexFile,
   writeCortex,
 } from "@/features/brain/lib/editCortex";
+import {
+  BigBrainDocument,
+  type BigBrainDocumentMode,
+} from "@/features/brain/port/BigBrainDocument";
+import type {
+  BigBrainCorpus,
+  BigBrainFile,
+} from "@/features/brain/port/bigBrainProjection";
 import { Button } from "@/shared/ui/button";
 import { Textarea } from "@/shared/ui/textarea";
 
@@ -18,15 +26,60 @@ type Load =
  * back to disk. Saving triggers the filesystem watch, which reloads the graph.
  * Relay-sourced and hub nodes are read-only for now.
  */
-export function NodeEditorPanel({
-  vaultPath,
-  nodeId,
-  onClose,
-}: {
+type LegacyNodeEditorPanelProps = {
   vaultPath: string;
   nodeId: string;
   onClose: () => void;
-}) {
+};
+
+type ExactNodeEditorPanelProps = {
+  document: {
+    file: BigBrainFile;
+    corpus: BigBrainCorpus;
+    vaultPath: string;
+  };
+  mode: BigBrainDocumentMode;
+  onModeChange: (mode: BigBrainDocumentMode) => void;
+  onClose: () => void;
+  onWikiLinkPreview: (documentId: string) => void;
+  onSaved?: (documentId: string) => void;
+};
+
+export type NodeEditorPanelProps =
+  | LegacyNodeEditorPanelProps
+  | ExactNodeEditorPanelProps;
+
+/**
+ * Compatibility boundary for the old side editor. The exact Big Brain shell
+ * supplies a projected document and gets the full source-faithful surface;
+ * the legacy node-id form remains until Task 6 removes the old route.
+ */
+export function NodeEditorPanel(props: NodeEditorPanelProps) {
+  if ("document" in props) {
+    const { file, corpus, vaultPath } = props.document;
+    return (
+      <aside className="h-full w-[48rem] max-w-[calc(100vw-4rem)] border-border border-l bg-background shadow-xl">
+        <BigBrainDocument
+          file={file}
+          corpus={corpus}
+          vaultPath={vaultPath}
+          mode={props.mode}
+          onModeChange={props.onModeChange}
+          onBackToGraph={props.onClose}
+          onWikiLinkPreview={props.onWikiLinkPreview}
+          onSaved={props.onSaved}
+        />
+      </aside>
+    );
+  }
+  return <LegacyNodeEditorPanel {...props} />;
+}
+
+function LegacyNodeEditorPanel({
+  vaultPath,
+  nodeId,
+  onClose,
+}: LegacyNodeEditorPanelProps) {
   const relPath = `${nodeId}.md`;
   const editable = isEditableNode(nodeId);
   const [load, setLoad] = useState<Load>({ status: "loading" });

@@ -5,6 +5,14 @@ import type { Node } from "@/features/brain/engine";
 import { Button } from "@/shared/ui/button";
 import { Markdown } from "@/shared/ui/markdown";
 
+// Keep the historical import surface until the legacy Brain route is removed
+// in Task 6. New Big Brain shell code consumes this source-faithful document.
+export {
+  BigBrainDocument,
+  type BigBrainDocumentMode,
+  type BigBrainDocumentProps,
+} from "@/features/brain/port/BigBrainDocument";
+
 const WIKI_LINK = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g;
 
 export type CortexWikiLink = {

@@ -4,7 +4,11 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { BrainDocumentPanel, extractWikiLinks } from "./BrainDocumentPanel.tsx";
+import {
+  BigBrainDocument,
+  BrainDocumentPanel,
+  extractWikiLinks,
+} from "./BrainDocumentPanel.tsx";
 
 const nodes = [
   {
@@ -51,4 +55,8 @@ test("BrainDocumentPanel renders document content and contextual node actions", 
   assert.match(html, />Focus in graph</);
   assert.match(html, /Go to Beta Note/);
   assert.match(html, /Unresolved link: Missing/);
+});
+
+test("the compatibility panel exposes the source-faithful Big Brain document", () => {
+  assert.equal(typeof BigBrainDocument, "function");
 });
