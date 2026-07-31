@@ -72,7 +72,13 @@ const nodeTypes = { facet: FacetNode };
  * their computed positions, edges carrying their reason as a hover title. Pan,
  * wheel-zoom, minimap and controls come from React Flow.
  */
-export function BrainGraphFlow({ data }: { data: BrainGraph }) {
+export function BrainGraphFlow({
+  data,
+  onNodeSelect,
+}: {
+  data: BrainGraph;
+  onNodeSelect?: (id: string) => void;
+}) {
   const { graph, layout } = data;
 
   const nodes = useMemo<RFNode<FacetNodeData>[]>(() => {
@@ -122,6 +128,7 @@ export function BrainGraphFlow({ data }: { data: BrainGraph }) {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        onNodeClick={(_, node) => onNodeSelect?.(node.id)}
         fitView
         fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
         minZoom={0.05}

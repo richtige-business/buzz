@@ -732,6 +732,8 @@ pub fn run() {
             get_canvas,
             set_canvas,
             read_cortex,
+            read_cortex_file,
+            write_cortex,
             read_relay_brain,
             watch_cortex,
             get_feed,

@@ -68,6 +68,33 @@ fn missing_directory_is_an_error() {
 }
 
 #[test]
+fn resolve_in_vault_accepts_a_simple_relative_path() {
+    let v = std::path::Path::new("/vault");
+    assert_eq!(
+        resolve_in_vault(v, "brains/a.md").unwrap(),
+        std::path::Path::new("/vault/brains/a.md")
+    );
+}
+
+#[test]
+fn resolve_in_vault_rejects_parent_escape() {
+    let v = std::path::Path::new("/vault");
+    assert!(resolve_in_vault(v, "../secret.md").is_err());
+    assert!(resolve_in_vault(v, "brains/../../etc/passwd").is_err());
+}
+
+#[test]
+fn resolve_in_vault_rejects_absolute_paths() {
+    let v = std::path::Path::new("/vault");
+    assert!(resolve_in_vault(v, "/etc/passwd").is_err());
+}
+
+#[test]
+fn resolve_in_vault_rejects_empty() {
+    assert!(resolve_in_vault(std::path::Path::new("/vault"), "").is_err());
+}
+
+#[test]
 fn relay_note_becomes_a_frontmattered_cortex_file() {
     let f = relay_brain_cortex_file(
         "deins-vision",

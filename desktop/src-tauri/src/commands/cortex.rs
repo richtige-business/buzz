@@ -80,6 +80,43 @@ pub async fn read_cortex(path: String) -> Result<Vec<CortexFile>, String> {
     read_cortex_files(Path::new(&path))
 }
 
+/// Resolve a vault-relative path to an absolute path, refusing anything that
+/// would escape the vault (absolute paths, or any `..`/root component). This is
+/// the write/read-one safety gate — an agent-editable path must stay inside the
+/// vault.
+pub fn resolve_in_vault(vault: &Path, rel: &str) -> Result<std::path::PathBuf, String> {
+    use std::path::Component;
+    let rel_path = Path::new(rel);
+    for component in rel_path.components() {
+        match component {
+            Component::Normal(_) => {}
+            _ => return Err(format!("unsafe cortex path: {rel}")),
+        }
+    }
+    if rel_path.as_os_str().is_empty() {
+        return Err("empty cortex path".to_string());
+    }
+    Ok(vault.join(rel_path))
+}
+
+/// Tauri command: read a single vault file's content (for the node editor).
+#[tauri::command]
+pub async fn read_cortex_file(path: String, rel_path: String) -> Result<String, String> {
+    let target = resolve_in_vault(Path::new(&path), &rel_path)?;
+    std::fs::read_to_string(&target).map_err(|e| format!("read {}: {e}", target.display()))
+}
+
+/// Tauri command: write a single vault file (node editing → back to disk). The
+/// filesystem watch then reloads the graph.
+#[tauri::command]
+pub async fn write_cortex(path: String, rel_path: String, content: String) -> Result<(), String> {
+    let target = resolve_in_vault(Path::new(&path), &rel_path)?;
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+    }
+    std::fs::write(&target, content).map_err(|e| format!("write {}: {e}", target.display()))
+}
+
 /// Synthesize a `CortexFile` from a relay brain note (kind 30023) so it flows
 /// through the same vault-extraction pipeline as an on-disk note. `key` (the
 /// note's `d` tag or id) becomes the filename → its entity self-name; `t` tags

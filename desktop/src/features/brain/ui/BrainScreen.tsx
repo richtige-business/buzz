@@ -11,6 +11,7 @@ import {
   startCortexWatch,
 } from "@/features/brain/lib/watchCortex";
 import { BrainGraphFlow } from "./BrainGraphFlow";
+import { NodeEditorPanel } from "./NodeEditorPanel";
 
 type State =
   | { status: "loading" }
@@ -24,6 +25,7 @@ type State =
 export function BrainScreen() {
   const [path, setPath] = useState(getCortexPath);
   const [state, setState] = useState<State>({ status: "loading" });
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
 
   const load = useCallback((vaultPath: string) => {
     setState({ status: "loading" });
@@ -112,7 +114,21 @@ export function BrainScreen() {
               No cortex notes found at this path.
             </div>
           ) : (
-            <BrainGraphFlow data={state.data} />
+            <div className="flex h-full w-full">
+              <div className="min-w-0 flex-1">
+                <BrainGraphFlow
+                  data={state.data}
+                  onNodeSelect={setEditingNodeId}
+                />
+              </div>
+              {editingNodeId && (
+                <NodeEditorPanel
+                  vaultPath={getCortexPath()}
+                  nodeId={editingNodeId}
+                  onClose={() => setEditingNodeId(null)}
+                />
+              )}
+            </div>
           ))}
       </div>
     </div>
