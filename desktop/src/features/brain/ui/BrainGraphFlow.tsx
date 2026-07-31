@@ -13,6 +13,7 @@ import { useMemo } from "react";
 
 import type { NodeKind } from "@/features/brain/engine";
 import type { BrainGraph } from "@/features/brain/lib/buildBrainGraph";
+import { useTheme } from "@/shared/theme/ThemeProvider";
 
 /** Distinct hue per node kind. Colour marks kind; position marks meaning. */
 const KIND_COLOR: Record<NodeKind, string> = {
@@ -33,7 +34,12 @@ const HUB_COLOR = "#64748b";
  */
 const NODE_SCALE = 6;
 
-type FacetNodeData = { title: string; color: string; d: number };
+type FacetNodeData = {
+  title: string;
+  color: string;
+  d: number;
+  selected: boolean;
+};
 
 /** A soma: a coloured disc sized by the layout radius. Handles are hidden — the
  * graph is a picture, not an editor. */
@@ -46,7 +52,9 @@ function FacetNode({ data }: { data: FacetNodeData }) {
         height: data.d,
         borderRadius: "9999px",
         background: data.color,
-        boxShadow: `0 0 ${data.d / 2}px ${data.color}66`,
+        boxShadow: data.selected
+          ? `0 0 0 3px hsl(var(--background)), 0 0 0 5px hsl(var(--ring)), 0 0 ${data.d / 2}px ${data.color}88`
+          : `0 0 ${data.d / 2}px ${data.color}66`,
       }}
     >
       <Handle
@@ -67,6 +75,51 @@ function FacetNode({ data }: { data: FacetNodeData }) {
 
 const nodeTypes = { facet: FacetNode };
 
+export function buildBrainFlowNodes(
+  data: BrainGraph,
+  selectedNodeId?: string | null,
+): RFNode<FacetNodeData>[] {
+  const { graph, layout } = data;
+  const kindOf = new Map(graph.nodes.map((node) => [node.id, node.kind]));
+  const titleOf = new Map(graph.nodes.map((node) => [node.id, node.title]));
+  return layout.placed.map((placed) => {
+    const kind = kindOf.get(placed.id);
+    const diameter = placed.r * NODE_SCALE;
+    return {
+      id: placed.id,
+      type: "facet",
+      position: {
+        x: placed.x - diameter / 2,
+        y: placed.y - diameter / 2,
+      },
+      data: {
+        title: titleOf.get(placed.id) ?? placed.id,
+        color: kind ? KIND_COLOR[kind] : HUB_COLOR,
+        d: diameter,
+        selected: placed.id === selectedNodeId,
+      },
+      draggable: false,
+      selectable: false,
+    };
+  });
+}
+
+export function buildBrainFlowEdges(data: BrainGraph): RFEdge[] {
+  return data.graph.edges.map((edge) => ({
+    id: `${edge.a}|${edge.b}|${edge.facetType}|${edge.value}`,
+    source: edge.a,
+    target: edge.b,
+    style: {
+      stroke: "hsl(var(--border))",
+      strokeWidth: Math.min(3, edge.weight),
+      opacity: 0.7,
+    },
+    label: `${edge.facetType}: ${edge.value}`,
+    labelStyle: { fill: "hsl(var(--muted-foreground))" },
+    labelShowBg: false,
+  }));
+}
+
 /**
  * Renders the laid-out facet graph with React Flow: nodes as coloured somas at
  * their computed positions, edges carrying their reason as a hover title. Pan,
@@ -74,56 +127,23 @@ const nodeTypes = { facet: FacetNode };
  */
 export function BrainGraphFlow({
   data,
+  selectedNodeId,
   onNodeSelect,
 }: {
   data: BrainGraph;
+  selectedNodeId?: string | null;
   onNodeSelect?: (id: string) => void;
 }) {
-  const { graph, layout } = data;
+  const { isDark } = useTheme();
 
-  const nodes = useMemo<RFNode<FacetNodeData>[]>(() => {
-    const kindOf = new Map(graph.nodes.map((n) => [n.id, n.kind]));
-    const titleOf = new Map(graph.nodes.map((n) => [n.id, n.title]));
-    return layout.placed.map((p) => {
-      const kind = kindOf.get(p.id);
-      const d = p.r * NODE_SCALE;
-      return {
-        id: p.id,
-        type: "facet",
-        // Layout gives soma centres; React Flow positions top-left, so offset by
-        // half the diameter to keep the soma centred on its point (edges align).
-        position: { x: p.x - d / 2, y: p.y - d / 2 },
-        data: {
-          title: titleOf.get(p.id) ?? p.id,
-          color: kind ? KIND_COLOR[kind] : HUB_COLOR,
-          d,
-        },
-        draggable: false,
-        selectable: false,
-      };
-    });
-  }, [graph, layout]);
-
-  const edges = useMemo<RFEdge[]>(
-    () =>
-      graph.edges.map((e) => ({
-        id: `${e.a}|${e.b}|${e.facetType}|${e.value}`,
-        source: e.a,
-        target: e.b,
-        style: {
-          stroke: "#334155",
-          strokeWidth: Math.min(3, e.weight),
-          opacity: 0.5,
-        },
-        // Surfaces the reason on hover — every edge names the shared value.
-        label: `${e.facetType}: ${e.value}`,
-        labelShowBg: false,
-      })),
-    [graph],
+  const nodes = useMemo(
+    () => buildBrainFlowNodes(data, selectedNodeId),
+    [data, selectedNodeId],
   );
+  const edges = useMemo(() => buildBrainFlowEdges(data), [data]);
 
   return (
-    <div className="h-full w-full bg-neutral-950">
+    <div className="h-full w-full bg-background">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -138,13 +158,14 @@ export function BrainGraphFlow({
         elementsSelectable={false}
         onlyRenderVisibleElements
         proOptions={{ hideAttribution: true }}
-        colorMode="dark"
+        colorMode={isDark ? "dark" : "light"}
       >
-        <Background color="#1e293b" gap={24} />
+        <Background color="hsl(var(--border))" gap={24} />
         <MiniMap
           pannable
           zoomable
           nodeColor={(n) => (n.data as FacetNodeData).color}
+          bgColor="hsl(var(--background))"
         />
         <Controls showInteractive={false} />
       </ReactFlow>
