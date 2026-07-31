@@ -27,7 +27,7 @@
 - Ten main Git repositories passed `git fsck --no-dangling`.
 - Five linked worktrees had their absolute Git pointers repaired and now return
   a valid `git status`; their prior uncommitted changes remain present.
-- All 16 remaining Cortex repository-registry paths resolve. The obsolete Big
+- All 18 remaining Cortex repository-registry paths resolve. The obsolete Big
   Brain rollback record was removed with the old app.
 
 ## Open quality finding
@@ -46,3 +46,9 @@ Desktop namespace by moving it intact to
 uncommitted `hmrl-site` repository contains 46 source files that macOS still
 reports as dataless cloud placeholders, so it was preserved rather than
 deleted. The incomplete temporary copy under `~/Code` was removed.
+
+The top-level Home cleanup moved the unique dirty `awp-connect` checkout to
+`~/Code/awp-connect-managed-mcp-deployment` and the clean
+`council-of-the-eldest` repository to `~/Code/council-of-the-eldest`; both pass
+`git fsck`. Empty and generated-only `Agents`, `ZCodeProject`, and `wiki base`
+folders were deleted, and the obsolete `~/agent-workspace` symlink was removed.
