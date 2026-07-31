@@ -37,3 +37,12 @@ TypeScript declarations are missing for `three`, `OrbitControls.js`, and
 `RoomEnvironment.js`. This is unrelated to the filesystem/path migration; the
 complete JavaScript test suite passes. The concurrently edited Brain files were
 not modified as part of this migration.
+
+## Desktop cleanup note
+
+The former `/Users/lucrobuste/Desktop/brain` folder was removed from the
+Desktop namespace by moving it intact to
+`/Users/lucrobuste/Desktop/Deins/private/legacy-desktop-brain`. Its unique,
+uncommitted `hmrl-site` repository contains 46 source files that macOS still
+reports as dataless cloud placeholders, so it was preserved rather than
+deleted. The incomplete temporary copy under `~/Code` was removed.
