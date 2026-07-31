@@ -15,6 +15,11 @@ import type { NodeKind } from "@/features/brain/engine";
 import type { BrainGraph } from "@/features/brain/lib/buildBrainGraph";
 import { useTheme } from "@/shared/theme/ThemeProvider";
 
+// Source-faithful replacement used by the Big Brain shell. The legacy facet
+// renderer below remains only until the route replacement task removes it.
+export { BigBrainGraph as BigBrainGraphFlow } from "../port/BigBrainGraph";
+export type { BigBrainGraphProps } from "../port/BigBrainGraph";
+
 /** Distinct hue per node kind. Colour marks kind; position marks meaning. */
 const KIND_COLOR: Record<NodeKind, string> = {
   brand: "#e879f9",
