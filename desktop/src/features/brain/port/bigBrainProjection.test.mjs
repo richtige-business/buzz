@@ -119,6 +119,19 @@ test("keeps same-path Sub-Brains distinct across independent vaults", () => {
   );
 });
 
+test("retains the verbatim vault title beside its synthesized graph label", () => {
+  const source = module("personal-cortex", null, [note("note.md", "# Note")]);
+  source.title = "Personal Cortex";
+
+  const corpus = projectCortexModules([source]);
+  const vault = corpus.nodes.find(
+    (node) => node.id === "brain:vault:personal-cortex",
+  );
+
+  assert.equal(vault?.title, "Personal Cortex Brain");
+  assert.equal(vault?.sourceTitle, "Personal Cortex");
+});
+
 test("folds root Big Brain metadata into its vault hub", () => {
   const corpus = projectCortexModules([
     module("personal", null, [
@@ -157,6 +170,18 @@ test("folds root Big Brain metadata into its vault hub", () => {
         edge.source === "file:personal:note.md" &&
         rootMetaIds.includes(edge.target),
     ),
+  );
+});
+
+test("keeps newly created empty folders while hiding their internal marker", () => {
+  const corpus = projectCortexModules([
+    module("personal", null, [note("notes/.brain-folder.md", "")]),
+  ]);
+
+  assert.ok(corpus.folders.some((folder) => folder.path === "notes"));
+  assert.ok(!corpus.files.some((file) => file.name === ".brain-folder.md"));
+  assert.ok(
+    !corpus.nodes.some((node) => node.path === "notes/.brain-folder.md"),
   );
 });
 

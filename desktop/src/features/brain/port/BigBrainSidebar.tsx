@@ -2,10 +2,15 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
+  FilePlus2,
   FileText,
+  FolderPlus,
   FolderOpen,
+  Palette,
+  Plus,
+  Trash2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type CSSProperties, useMemo, useState } from "react";
 
 import { cn } from "@/shared/lib/cn";
 
@@ -16,6 +21,67 @@ import type {
 } from "./bigBrainProjection.ts";
 
 export const BIG_BRAIN_SIDEBAR_ROOT_ID = "brain:root";
+const BRAIN_COLOR_STORE = "brain-colors";
+const BRAIN_PALETTE = [
+  "#6366f1",
+  "#0ea5e9",
+  "#10b981",
+  "#f59e0b",
+  "#ef4444",
+  "#ec4899",
+  "#8b5cf6",
+  "#14b8a6",
+] as const;
+
+export type BigBrainFileLint = { unresolved: boolean; bare: boolean };
+
+export function buildBigBrainFileLintMap(
+  corpus: BigBrainCorpus,
+): ReadonlyMap<string, BigBrainFileLint> {
+  const unresolvedSources = new Set(
+    corpus.edges.filter((edge) => edge.unresolved).map((edge) => edge.source),
+  );
+  return new Map(
+    corpus.files.map((file) => [
+      file.id,
+      {
+        unresolved: unresolvedSources.has(file.id),
+        bare: Object.keys(file.frontmatter).length === 0,
+      },
+    ]),
+  );
+}
+
+function readBrainColors(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(
+      window.localStorage.getItem(BRAIN_COLOR_STORE) ?? "{}",
+    ) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function persistBrainColor(key: string, color: string | undefined): void {
+  if (typeof window === "undefined") return;
+  const colors = readBrainColors();
+  if (color) colors[key] = color;
+  else delete colors[key];
+  try {
+    window.localStorage.setItem(BRAIN_COLOR_STORE, JSON.stringify(colors));
+  } catch {
+    // A full localStorage must not break Cortex navigation.
+  }
+}
+
+function defaultBrainColor(key: string): string {
+  let hash = 0;
+  for (const character of key) {
+    hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  }
+  return BRAIN_PALETTE[hash % BRAIN_PALETTE.length] ?? BRAIN_PALETTE[0];
+}
 
 export type BigBrainSidebarBranch = {
   folder: BigBrainFolder;
@@ -39,6 +105,12 @@ export type BigBrainSidebarModel = {
   vaults: readonly BigBrainSidebarVault[];
   sections: readonly BigBrainSidebarBranch[];
 };
+
+export function resolveBigBrainRootHoverScopeId(
+  model: BigBrainSidebarModel,
+): string | null {
+  return model.vaults[0]?.scopeId ?? null;
+}
 
 function titleFromPath(path: string): string {
   const segment = path.split("/").filter(Boolean).at(-1) ?? path;
@@ -213,10 +285,17 @@ export type BigBrainSidebarProps = {
   corpus: BigBrainCorpus;
   selectedDocumentId?: string | null;
   activeScopeId?: string | null;
+  dirtyDocumentIds?: ReadonlySet<string>;
   defaultExpandedIds?: readonly string[];
   onDocumentSelect: (documentId: string) => void;
   onScopeSelect: (scopeId: string | null) => void;
   onHoverScope: (scopeId: string | null) => void;
+  onAddBrain?: () => void;
+  onCreateMarkdown?: (folder: BigBrainFolder) => void;
+  onCreateFolder?: (folder: BigBrainFolder) => void;
+  onCreateSubBrain?: (folder: BigBrainFolder) => void;
+  onSetBrainColor?: (key: string, color: string | undefined) => void;
+  onDeleteSubBrain?: (folder: BigBrainFolder) => void;
 };
 
 type BranchProps = Omit<
@@ -227,6 +306,8 @@ type BranchProps = Omit<
   depth: number;
   expandedIds: ReadonlySet<string>;
   onToggle: (id: string) => void;
+  fileLint: ReadonlyMap<string, BigBrainFileLint>;
+  brainColors: Readonly<Record<string, string>>;
 };
 
 function SidebarBranch({
@@ -234,14 +315,27 @@ function SidebarBranch({
   depth,
   selectedDocumentId,
   activeScopeId,
+  dirtyDocumentIds = new Set<string>(),
   onDocumentSelect,
   onScopeSelect,
   onHoverScope,
+  onCreateMarkdown,
+  onCreateFolder,
+  onCreateSubBrain,
+  onSetBrainColor,
+  onDeleteSubBrain,
   expandedIds,
   onToggle,
+  fileLint,
+  brainColors,
 }: BranchProps) {
   const expanded = expandedIds.has(branch.folder.id);
   const FolderIcon = branch.folder.isSubBrain ? Brain : FolderOpen;
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const colorKey = branch.vaultRoot
+    ? branch.folder.vaultId
+    : branch.folder.path;
+  const brainColor = brainColors[colorKey] ?? defaultBrainColor(colorKey);
   const selectBranch = () => {
     if (branch.anchorFile) onDocumentSelect(branch.anchorFile.id);
     else onScopeSelect(branch.scopeId);
@@ -249,24 +343,31 @@ function SidebarBranch({
 
   return (
     <div data-sidebar-branch={branch.folder.id}>
-      <div
+      <fieldset
+        data-sidebar-branch-row={branch.folder.id}
         data-scope-id={branch.scopeId}
         className={cn(
-          "group flex min-w-0 items-center rounded-lg py-0.5 pr-1",
+          "group m-0 flex min-w-0 items-center rounded-lg border-0 py-0.5 pr-1",
           activeScopeId === branch.scopeId
             ? "bg-accent text-accent-foreground"
             : "text-foreground hover:bg-muted/70",
         )}
-        style={{ paddingLeft: `${0.5 + depth * 0.875}rem` }}
+        style={
+          {
+            paddingLeft: `${0.5 + depth * 0.875}rem`,
+            "--brain-color": brainColor,
+          } as CSSProperties
+        }
+        onMouseEnter={() => onHoverScope(branch.scopeId)}
+        onMouseLeave={() => onHoverScope(null)}
       >
+        <legend className="sr-only">{branch.title}</legend>
         <button
           type="button"
           className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
           aria-label={`${expanded ? "Collapse" : "Expand"} ${branch.title}`}
           aria-expanded={expanded}
           onClick={() => onToggle(branch.folder.id)}
-          onMouseEnter={() => onHoverScope(branch.scopeId)}
-          onMouseLeave={() => onHoverScope(null)}
         >
           {expanded ? (
             <ChevronDown className="size-3.5" />
@@ -278,15 +379,13 @@ function SidebarBranch({
           type="button"
           className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
           onClick={selectBranch}
-          onMouseEnter={() => onHoverScope(branch.scopeId)}
-          onMouseLeave={() => onHoverScope(null)}
           title={branch.title}
         >
           <FolderIcon
             className={cn(
               "size-4 shrink-0",
               branch.folder.isSubBrain
-                ? "text-primary"
+                ? "text-[var(--brain-color)]"
                 : "text-muted-foreground",
             )}
           />
@@ -299,7 +398,105 @@ function SidebarBranch({
             {branch.title}
           </span>
         </button>
-      </div>
+        <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+          <button
+            type="button"
+            className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="New Markdown file"
+            title="New Markdown file"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCreateMarkdown?.(branch.folder);
+            }}
+          >
+            <FilePlus2 className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="Create folder"
+            title="Create folder"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCreateFolder?.(branch.folder);
+            }}
+          >
+            <FolderPlus className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="New Sub-Brain"
+            title="New Sub-Brain"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCreateSubBrain?.(branch.folder);
+            }}
+          >
+            <Brain className="size-3.5" />
+          </button>
+          {(branch.vaultRoot || branch.folder.isSubBrain) && (
+            <div className="relative">
+              <button
+                type="button"
+                className="grid size-7 place-items-center rounded-md hover:bg-muted"
+                aria-label="Set Brain colour"
+                title="Brain colour"
+                style={{ color: brainColor }}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setColorPickerOpen((open) => !open);
+                }}
+              >
+                <Palette className="size-3.5" />
+              </button>
+              {colorPickerOpen ? (
+                <div className="absolute top-8 right-0 z-30 grid grid-cols-4 gap-1 rounded-lg border border-border bg-popover p-2 shadow-lg">
+                  {BRAIN_PALETTE.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      className="size-5 rounded-full border border-border"
+                      style={{ backgroundColor: color }}
+                      aria-label={`Set colour ${color}`}
+                      onClick={() => {
+                        persistBrainColor(colorKey, color);
+                        onSetBrainColor?.(colorKey, color);
+                        setColorPickerOpen(false);
+                      }}
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    className="col-span-4 rounded px-1 py-0.5 text-muted-foreground text-xs hover:bg-muted"
+                    onClick={() => {
+                      persistBrainColor(colorKey, undefined);
+                      onSetBrainColor?.(colorKey, undefined);
+                      setColorPickerOpen(false);
+                    }}
+                  >
+                    Reset
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          )}
+          {!branch.vaultRoot && branch.folder.isSubBrain ? (
+            <button
+              type="button"
+              className="grid size-7 place-items-center rounded-md text-destructive hover:bg-destructive/10"
+              aria-label="Delete sub-brain"
+              title="Delete sub-brain"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDeleteSubBrain?.(branch.folder);
+              }}
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
+      </fieldset>
 
       {expanded ? (
         <div>
@@ -310,16 +507,25 @@ function SidebarBranch({
               depth={depth + 1}
               selectedDocumentId={selectedDocumentId}
               activeScopeId={activeScopeId}
+              dirtyDocumentIds={dirtyDocumentIds}
               onDocumentSelect={onDocumentSelect}
               onScopeSelect={onScopeSelect}
               onHoverScope={onHoverScope}
+              onCreateMarkdown={onCreateMarkdown}
+              onCreateFolder={onCreateFolder}
+              onCreateSubBrain={onCreateSubBrain}
+              onSetBrainColor={onSetBrainColor}
+              onDeleteSubBrain={onDeleteSubBrain}
               expandedIds={expandedIds}
               onToggle={onToggle}
+              fileLint={fileLint}
+              brainColors={brainColors}
             />
           ))}
           {branch.files.map((file) => {
             const selected = selectedDocumentId === file.id;
             const scopeId = `file:${file.id}`;
+            const lint = fileLint.get(file.id);
             return (
               <button
                 key={file.id}
@@ -340,6 +546,24 @@ function SidebarBranch({
               >
                 <FileText className="size-3.5 shrink-0" />
                 <span className="truncate">{fileTitle(file)}</span>
+                {dirtyDocumentIds.has(file.id) ? (
+                  <span
+                    role="status"
+                    className="size-1.5 shrink-0 rounded-full bg-primary"
+                    aria-label="unsaved"
+                  />
+                ) : null}
+                {lint?.unresolved ? (
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-destructive"
+                    title="Has unresolved links"
+                  />
+                ) : !lint?.bare ? null : (
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60"
+                    title="No frontmatter"
+                  />
+                )}
               </button>
             );
           })}
@@ -353,12 +577,22 @@ export function BigBrainSidebar({
   corpus,
   selectedDocumentId = null,
   activeScopeId = null,
+  dirtyDocumentIds = new Set<string>(),
   defaultExpandedIds = [],
   onDocumentSelect,
   onScopeSelect,
   onHoverScope,
+  onAddBrain,
+  onCreateMarkdown,
+  onCreateFolder,
+  onCreateSubBrain,
+  onSetBrainColor,
+  onDeleteSubBrain,
 }: BigBrainSidebarProps) {
   const model = useMemo(() => buildBigBrainSidebarModel(corpus), [corpus]);
+  const fileLint = useMemo(() => buildBigBrainFileLintMap(corpus), [corpus]);
+  const [brainColors, setBrainColors] =
+    useState<Record<string, string>>(readBrainColors);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(
     () => new Set(defaultExpandedIds),
   );
@@ -371,20 +605,44 @@ export function BigBrainSidebar({
       return next;
     });
   };
+  const setBrainColor = (key: string, color: string | undefined) => {
+    setBrainColors((current) => {
+      const next = { ...current };
+      if (color) next[key] = color;
+      else delete next[key];
+      return next;
+    });
+    onSetBrainColor?.(key, color);
+  };
+  const rootHoverScopeId = resolveBigBrainRootHoverScopeId(model);
 
   return (
     <nav
       aria-label="Big Brain navigation"
       className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2"
     >
+      <div className="mb-2">
+        <button
+          type="button"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 font-medium text-primary-foreground text-sm hover:bg-primary/90"
+          onClick={onAddBrain}
+        >
+          <Plus className="size-4" />
+          Add Brain
+        </button>
+      </div>
       <div className="mb-2 rounded-xl border border-border/70 bg-card/60 p-1">
-        <div className="flex items-center">
+        <fieldset
+          data-big-brain-root-row
+          className="m-0 flex items-center border-0 p-0"
+          onMouseEnter={() => onHoverScope(rootHoverScopeId)}
+          onMouseLeave={() => onHoverScope(null)}
+        >
+          <legend className="sr-only">Big Brain</legend>
           <button
             type="button"
             className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left font-semibold text-sm hover:bg-muted/70 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
             onClick={() => onScopeSelect(null)}
-            onMouseEnter={() => onHoverScope(BIG_BRAIN_SIDEBAR_ROOT_ID)}
-            onMouseLeave={() => onHoverScope(null)}
           >
             <Brain className="size-4 text-primary" />
             <span>Big Brain</span>
@@ -395,8 +653,6 @@ export function BigBrainSidebar({
             aria-label={`${brainExpanded ? "Collapse" : "Expand"} Big Brain`}
             aria-expanded={brainExpanded}
             onClick={() => toggle(BIG_BRAIN_SIDEBAR_ROOT_ID)}
-            onMouseEnter={() => onHoverScope(BIG_BRAIN_SIDEBAR_ROOT_ID)}
-            onMouseLeave={() => onHoverScope(null)}
           >
             {brainExpanded ? (
               <ChevronDown className="size-3.5" />
@@ -404,7 +660,7 @@ export function BigBrainSidebar({
               <ChevronRight className="size-3.5" />
             )}
           </button>
-        </div>
+        </fieldset>
 
         {brainExpanded ? (
           <div className="border-border/60 border-t px-1 pt-1">
@@ -449,18 +705,34 @@ export function BigBrainSidebar({
 
       <div className="space-y-1">
         {model.sections.map((section) => (
-          <SidebarBranch
+          <fieldset
             key={section.folder.id}
-            branch={section}
-            depth={0}
-            selectedDocumentId={selectedDocumentId}
-            activeScopeId={activeScopeId}
-            onDocumentSelect={onDocumentSelect}
-            onScopeSelect={onScopeSelect}
-            onHoverScope={onHoverScope}
-            expandedIds={expandedIds}
-            onToggle={toggle}
-          />
+            data-sidebar-section={section.folder.id}
+            className="m-0 border-0 p-0"
+            onMouseEnter={() => onHoverScope(section.scopeId)}
+            onMouseLeave={() => onHoverScope(null)}
+          >
+            <legend className="sr-only">{section.title}</legend>
+            <SidebarBranch
+              branch={section}
+              depth={0}
+              selectedDocumentId={selectedDocumentId}
+              activeScopeId={activeScopeId}
+              dirtyDocumentIds={dirtyDocumentIds}
+              onDocumentSelect={onDocumentSelect}
+              onScopeSelect={onScopeSelect}
+              onHoverScope={onHoverScope}
+              onCreateMarkdown={onCreateMarkdown}
+              onCreateFolder={onCreateFolder}
+              onCreateSubBrain={onCreateSubBrain}
+              onSetBrainColor={setBrainColor}
+              onDeleteSubBrain={onDeleteSubBrain}
+              expandedIds={expandedIds}
+              onToggle={toggle}
+              fileLint={fileLint}
+              brainColors={brainColors}
+            />
+          </fieldset>
         ))}
       </div>
     </nav>

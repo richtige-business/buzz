@@ -44,6 +44,8 @@ export type BigBrainFolder = {
 export type BigBrainGraphNode = {
   id: string;
   title: string;
+  /** Verbatim root-module title, retained separately from the graph label. */
+  sourceTitle?: string;
   path: string;
   weight: number;
   vaultId: CortexModuleId | null;
@@ -124,7 +126,12 @@ const NON_BRAIN_SUBTREES = new Set([
   ".worktrees",
   "archive",
 ]);
-const BRAIN_META_FILES = new Set(["index.md", "log.md", "agent_start.md"]);
+const BRAIN_META_FILES = new Set([
+  "index.md",
+  "log.md",
+  "agent_start.md",
+  ".brain-folder.md",
+]);
 const ROOT_BRAIN_META_FILES = new Set([
   ...BRAIN_META_FILES,
   "brain_protocol.md",
@@ -428,7 +435,10 @@ export function projectCortexModules(
   const isBrainMetaFile = (file: BigBrainFile): boolean =>
     isRootBrainMetaFile(file) || isSubBrainMetaFile(file);
   const visibleFiles = files.filter(
-    (file) => !isBrainMetaFile(file) && !isInNonBrainSubtree(file.path),
+    (file) =>
+      file.name !== ".brain-folder.md" &&
+      !isBrainMetaFile(file) &&
+      !isInNonBrainSubtree(file.path),
   );
 
   const nodes = new Map<string, BigBrainGraphNode>();
@@ -450,6 +460,7 @@ export function projectCortexModules(
       title: module.title.toLowerCase().endsWith("brain")
         ? module.title
         : `${module.title} Brain`,
+      sourceTitle: module.title,
       path: `brain://${module.id}`,
       weight: 1,
       vaultId: module.id,
@@ -701,8 +712,13 @@ export function projectCortexModules(
   }
 
   return {
-    files,
-    folders,
+    files: files.filter((file) => file.name !== ".brain-folder.md"),
+    folders: folders.map((folder) => ({
+      ...folder,
+      fileIds: folder.fileIds.filter(
+        (id) => filesById.get(id)?.name !== ".brain-folder.md",
+      ),
+    })),
     rootFolderIds: sorted(
       folders
         .filter((folder) => folder.parentId === null)

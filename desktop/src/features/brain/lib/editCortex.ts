@@ -21,6 +21,63 @@ export type CortexFileWriter = (
   content: string,
 ) => Promise<void>;
 
+export type CortexMutationInvoker = <T>(
+  command: string,
+  args: Record<string, unknown>,
+) => Promise<T>;
+
+const invokeCortexMutation: CortexMutationInvoker = (command, args) =>
+  invokeTauri(command, args);
+
+export type CortexSubBrainResult = {
+  folderPath: string;
+  anchorPath: string;
+};
+
+/** Create one top-level Buzz Brain module in the local Cortex. */
+export function createCortexBrain(
+  path: string,
+  name: string,
+  invoke: CortexMutationInvoker = invokeCortexMutation,
+): Promise<CortexSubBrainResult> {
+  return invoke("create_cortex_brain", { path, name });
+}
+
+export function createCortexMarkdown(
+  path: string,
+  parentPath: string,
+  title: string,
+  invoke: CortexMutationInvoker = invokeCortexMutation,
+): Promise<string> {
+  return invoke("create_cortex_markdown", { path, parentPath, title });
+}
+
+export function createCortexFolder(
+  path: string,
+  parentPath: string,
+  name: string,
+  invoke: CortexMutationInvoker = invokeCortexMutation,
+): Promise<string> {
+  return invoke("create_cortex_folder", { path, parentPath, name });
+}
+
+export function createCortexSubBrain(
+  path: string,
+  parentPath: string,
+  name: string,
+  invoke: CortexMutationInvoker = invokeCortexMutation,
+): Promise<CortexSubBrainResult> {
+  return invoke("create_cortex_sub_brain", { path, parentPath, name });
+}
+
+export function trashCortexFolder(
+  path: string,
+  folderPath: string,
+  invoke: CortexMutationInvoker = invokeCortexMutation,
+): Promise<string> {
+  return invoke("trash_cortex_folder", { path, folderPath });
+}
+
 /** Local projected files map directly back to their vault-relative source path. */
 export function isEditableBigBrainFile(file: BigBrainFile): boolean {
   return file.source === "local" && !file.path.startsWith("relay/");

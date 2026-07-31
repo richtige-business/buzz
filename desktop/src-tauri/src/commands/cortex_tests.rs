@@ -149,3 +149,121 @@ fn relay_note_becomes_a_frontmattered_cortex_file() {
     assert!(f.content.contains("tags: [deins, vision]"));
     assert!(f.content.contains("# Deins"));
 }
+
+#[test]
+fn creates_sidebar_entries_inside_the_vault() {
+    let vault = tempdir().expect("tempdir");
+    fs::create_dir_all(vault.path().join("agents")).expect("agents");
+
+    let note = create_cortex_markdown_file(vault.path(), "agents", "New Plan").expect("note");
+    let folder = create_cortex_directory(vault.path(), "agents", "New Folder").expect("folder");
+    let brain = create_cortex_sub_brain_files(vault.path(), "agents", "Planning").expect("brain");
+    let top_level_brain = create_cortex_brain_files(vault.path(), "Research").expect("Brain");
+
+    assert_eq!(note, "agents/New Plan.md");
+    assert_eq!(folder, "agents/New Folder");
+    assert!(vault
+        .path()
+        .join("agents/New Folder/.brain-folder.md")
+        .is_file());
+    assert_eq!(brain.folder_path, "agents/Planning-brain");
+    assert_eq!(brain.anchor_path, "agents/Planning-brain/Planning-brain.md");
+    assert_eq!(top_level_brain.folder_path, "Research-brain");
+    assert_eq!(
+        top_level_brain.anchor_path,
+        "Research-brain/Research-brain.md"
+    );
+    assert!(vault.path().join(&brain.anchor_path).is_file());
+    let log = fs::read_to_string(vault.path().join("agents/Planning-brain/log.md"))
+        .expect("Sub-Brain log");
+    assert!(log.contains("setup | Planning sub-brain created"));
+    assert!(log.contains("Summary: scaffolded Planning-brain (anchor + standard folders)."));
+    for child in ["concepts", "entities", "sources", "syntheses", "projects"] {
+        assert!(vault
+            .path()
+            .join(format!("agents/Planning-brain/{child}/.brain-folder.md"))
+            .is_file());
+    }
+}
+
+#[test]
+fn mutation_paths_cannot_escape_through_parent_segments_or_symlinks() {
+    let vault = tempdir().expect("tempdir");
+    let outside = tempdir().expect("outside");
+    fs::create_dir_all(vault.path().join("agents")).expect("agents");
+
+    assert!(create_cortex_markdown_file(vault.path(), "../", "escape").is_err());
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside.path(), vault.path().join("linked")).expect("symlink");
+        assert!(create_cortex_markdown_file(vault.path(), "linked", "escape").is_err());
+        assert!(!outside.path().join("escape.md").exists());
+    }
+}
+
+#[test]
+fn deleting_a_sub_brain_is_a_recoverable_move_to_brain_trash() {
+    let vault = tempdir().expect("tempdir");
+    fs::create_dir_all(vault.path().join("agents/old-brain")).expect("brain");
+    fs::write(vault.path().join("agents/old-brain/old-brain.md"), "# Old").expect("anchor");
+
+    let trashed = trash_cortex_directory(vault.path(), "agents/old-brain").expect("trash");
+
+    assert!(!vault.path().join("agents/old-brain").exists());
+    assert!(vault.path().join(&trashed).join("old-brain.md").is_file());
+    assert!(trashed.starts_with(".brain-trash/"));
+    assert!(trash_cortex_directory(vault.path(), "").is_err());
+    assert!(trash_cortex_directory(vault.path(), ".brain-trash").is_err());
+}
+
+#[test]
+fn brain_trash_cannot_escape_through_a_symlink() {
+    let vault = tempdir().expect("tempdir");
+    let outside = tempdir().expect("outside");
+    fs::create_dir_all(vault.path().join("agents/private-brain")).expect("brain");
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside.path(), vault.path().join(".brain-trash"))
+            .expect("trash symlink");
+
+        assert!(trash_cortex_directory(vault.path(), "agents/private-brain").is_err());
+        assert!(vault.path().join("agents/private-brain").is_dir());
+        assert_eq!(
+            fs::read_dir(outside.path())
+                .expect("outside listing")
+                .count(),
+            0
+        );
+    }
+}
+
+#[test]
+fn vault_reader_hides_brain_trash() {
+    let vault = tempdir().expect("tempdir");
+    fs::create_dir_all(vault.path().join("empty")).expect("empty");
+    fs::write(vault.path().join("empty/.brain-folder.md"), "").expect("marker");
+    fs::create_dir_all(vault.path().join(".brain-trash/deleted")).expect("trash");
+    fs::write(
+        vault.path().join(".brain-trash/deleted/private.md"),
+        "secret",
+    )
+    .expect("private");
+    fs::write(vault.path().join("visible.md"), "visible").expect("visible");
+
+    let files = read_cortex_files(vault.path()).expect("read");
+    assert_eq!(
+        files,
+        vec![
+            CortexFile {
+                path: "empty/.brain-folder.md".to_string(),
+                content: String::new(),
+            },
+            CortexFile {
+                path: "visible.md".to_string(),
+                content: "visible".to_string(),
+            },
+        ]
+    );
+}

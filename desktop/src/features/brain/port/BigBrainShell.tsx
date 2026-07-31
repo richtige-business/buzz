@@ -17,6 +17,13 @@ import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
+import {
+  createCortexBrain,
+  createCortexFolder,
+  createCortexMarkdown,
+  createCortexSubBrain,
+  trashCortexFolder,
+} from "@/features/brain/lib/editCortex";
 
 import {
   BigBrainGraph,
@@ -102,21 +109,35 @@ export function resolveBigBrainHeaderTitle(
     ? corpus.scopes.find((candidate) => candidate.id === context.activeScopeId)
     : null;
   const vaultId =
+    (context.selectedDocumentId
+      ? vaultIdForNode(corpus, context.selectedDocumentId)
+      : null) ??
     (context.previewNodeId
       ? vaultIdForNode(corpus, context.previewNodeId)
       : null) ??
-    activeScope?.vaultId ??
-    (context.selectedDocumentId
-      ? vaultIdForNode(corpus, context.selectedDocumentId)
-      : null);
+    activeScope?.vaultId;
   if (!vaultId) return "Big Brain";
-  const graphTitle = corpus.nodes.find(
+  const vaultNode = corpus.nodes.find(
     (candidate) => candidate.id === `brain:vault:${vaultId}`,
-  )?.title;
+  );
   const moduleTitle = corpus.files.find(
     (candidate) => candidate.vaultId === vaultId,
   )?.moduleTitle;
-  return (graphTitle ?? moduleTitle ?? "Big Brain").replace(/\s+Brain$/i, "");
+  return (
+    vaultNode?.sourceTitle ?? moduleTitle ?? vaultNode?.title ?? "Big Brain"
+  );
+}
+
+/** Resolve a path returned by a Cortex mutation after the live vault refresh. */
+export function resolveCreatedDocumentId(
+  corpus: BigBrainCorpus,
+  path: string,
+): string | null {
+  return (
+    corpus.files.find(
+      (candidate) => candidate.source === "local" && candidate.path === path,
+    )?.id ?? null
+  );
 }
 
 const VIEW_OPTIONS = [
@@ -163,6 +184,10 @@ export function BigBrainShell({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [sourceDraft, setSourceDraft] = useState(sourcePath);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const [pendingCreatedPath, setPendingCreatedPath] = useState<string | null>(
+    null,
+  );
   const [documents, setDocumentsState] = useState(() =>
     createBigBrainDocumentState(corpus.files),
   );
@@ -334,6 +359,15 @@ export function BigBrainShell({
         .map((file) => file.id),
     [corpus.files, documents],
   );
+  const dirtyDocumentIds = useMemo(
+    () =>
+      new Set(
+        Object.values(documents.files)
+          .filter((document) => document.dirty)
+          .map((document) => document.fileId),
+      ),
+    [documents],
+  );
 
   useEffect(() => {
     if (autosaveDocumentIds.length === 0) return;
@@ -363,6 +397,20 @@ export function BigBrainShell({
     }
   }, [corpus.files, corpus.nodes, previewNodeId, selectedDocumentId]);
 
+  useEffect(() => {
+    if (!pendingCreatedPath) return;
+    const createdDocumentId = resolveCreatedDocumentId(
+      corpus,
+      pendingCreatedPath,
+    );
+    if (!createdDocumentId) return;
+    setSelectedDocumentId(createdDocumentId);
+    setPreviewNodeId(null);
+    setDocumentMode("edit");
+    setView("editor");
+    setPendingCreatedPath(null);
+  }, [corpus, pendingCreatedPath]);
+
   const openDocument = (documentId: string) => {
     setSelectedDocumentId(documentId);
     setPreviewNodeId(null);
@@ -385,6 +433,63 @@ export function BigBrainShell({
     setActiveScopeId(scopeId);
     setPreviewNodeId(null);
     setView("graph");
+  };
+  const runSidebarMutation = async <Result,>(
+    mutation: () => Promise<Result>,
+    createdPath?: (result: Result) => string,
+  ) => {
+    try {
+      const result = await mutation();
+      if (createdPath) setPendingCreatedPath(createdPath(result));
+      setMutationError(null);
+    } catch (error) {
+      setMutationError(
+        error instanceof Error
+          ? error.message
+          : "The Cortex could not be changed.",
+      );
+    }
+  };
+  const addBrain = () => {
+    const name = window.prompt("Name of the new Brain", "New");
+    if (!name) return;
+    void runSidebarMutation(
+      () => createCortexBrain(sourcePath, name),
+      (result) => result.anchorPath,
+    );
+  };
+  const createMarkdown = (folder: { path: string }) => {
+    const title = window.prompt("Title of the new Markdown file", "New Note");
+    if (!title) return;
+    void runSidebarMutation(
+      () => createCortexMarkdown(sourcePath, folder.path, title),
+      (path) => path,
+    );
+  };
+  const createFolder = (folder: { path: string }) => {
+    const name = window.prompt("Name of the new folder", "New Folder");
+    if (!name) return;
+    void runSidebarMutation(() =>
+      createCortexFolder(sourcePath, folder.path, name),
+    );
+  };
+  const createSubBrain = (folder: { path: string }) => {
+    const name = window.prompt("Name of the new Sub-Brain", "New");
+    if (!name) return;
+    void runSidebarMutation(
+      () => createCortexSubBrain(sourcePath, folder.path, name),
+      (result) => result.anchorPath,
+    );
+  };
+  const deleteSubBrain = (folder: { name: string; path: string }) => {
+    if (
+      !window.confirm(
+        `Move the sub-brain "${folder.name}" and everything in it to .brain-trash?`,
+      )
+    ) {
+      return;
+    }
+    void runSidebarMutation(() => trashCortexFolder(sourcePath, folder.path));
   };
 
   return (
@@ -524,13 +629,24 @@ export function BigBrainShell({
 
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-72 shrink-0 flex-col border-border border-r bg-card/40">
+          {mutationError ? (
+            <div className="m-2 rounded-lg bg-destructive/10 px-3 py-2 text-destructive text-xs">
+              {mutationError}
+            </div>
+          ) : null}
           <BigBrainSidebar
             corpus={corpus}
             selectedDocumentId={selectedDocumentId}
             activeScopeId={activeScopeId}
+            dirtyDocumentIds={dirtyDocumentIds}
             onDocumentSelect={openDocument}
             onScopeSelect={selectScope}
             onHoverScope={setHoverScopeId}
+            onAddBrain={addBrain}
+            onCreateMarkdown={createMarkdown}
+            onCreateFolder={createFolder}
+            onCreateSubBrain={createSubBrain}
+            onDeleteSubBrain={deleteSubBrain}
           />
         </aside>
 

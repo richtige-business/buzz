@@ -8,10 +8,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   BigBrainSidebar,
   buildBigBrainSidebarModel,
+  buildBigBrainFileLintMap,
+  resolveBigBrainRootHoverScopeId,
 } from "./BigBrainSidebar.tsx";
 import {
   BigBrainShell,
   createInitialBigBrainShellState,
+  resolveCreatedDocumentId,
   resolveBigBrainHeaderTitle,
 } from "./BigBrainShell.tsx";
 import { projectCortexModules } from "./bigBrainProjection.ts";
@@ -247,6 +250,105 @@ test("renders Big Brain and Sub-Brain dropdowns with scoped files and no checkbo
   assert.doesNotMatch(html, /Mount|Unmount|composition/i);
 });
 
+test("root hover resolves to the original first-vault scope instead of clearing focus", () => {
+  const model = buildBigBrainSidebarModel(corpus());
+  assert.equal(resolveBigBrainRootHoverScopeId(model), `vault:${vaultId}`);
+});
+
+test("resolves a created Markdown or Sub-Brain anchor after the live vault refresh", () => {
+  assert.equal(
+    resolveCreatedDocumentId(corpus(), "cortex/agents/notes/memory-keeper.md"),
+    memoryFileId,
+  );
+  assert.equal(resolveCreatedDocumentId(corpus(), "missing.md"), null);
+});
+
+test("renders the original add and per-folder action affordances", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(BigBrainSidebar, {
+      corpus: corpus(),
+      defaultExpandedIds: ["brain:root", agentsFolderId],
+      onDocumentSelect() {},
+      onScopeSelect() {},
+      onHoverScope() {},
+      onAddBrain() {},
+      onCreateMarkdown() {},
+      onCreateFolder() {},
+      onCreateSubBrain() {},
+      onSetBrainColor() {},
+      onDeleteSubBrain() {},
+    }),
+  );
+
+  assert.match(html, />Add Brain</);
+  assert.match(html, /aria-label="New Markdown file"/);
+  assert.match(html, /aria-label="Create folder"/);
+  assert.match(html, /aria-label="New Sub-Brain"/);
+  assert.match(html, /aria-label="Set Brain colour"/);
+  assert.match(html, /aria-label="Delete sub-brain"/);
+});
+
+test("renders dirty, unresolved-link and bare-frontmatter indicators", () => {
+  const data = corpus();
+  data.files = data.files.map((entry) =>
+    entry.id === memoryFileId
+      ? {
+          ...entry,
+          content: "# Memory Keeper\n\n[[Missing Note]]",
+          body: "# Memory Keeper\n\n[[Missing Note]]",
+          wikiLinks: [{ target: "Missing Note", alias: null }],
+        }
+      : entry,
+  );
+  data.edges = [
+    {
+      id: `wiki:${memoryFileId}->unresolved:Missing Note`,
+      source: memoryFileId,
+      target: "unresolved:Missing Note",
+      kind: "wiki",
+      unresolved: true,
+    },
+  ];
+
+  assert.deepEqual(buildBigBrainFileLintMap(data).get(memoryFileId), {
+    unresolved: true,
+    bare: true,
+  });
+
+  const html = renderToStaticMarkup(
+    React.createElement(BigBrainSidebar, {
+      corpus: data,
+      dirtyDocumentIds: new Set([memoryFileId]),
+      defaultExpandedIds: [agentsFolderId, notesFolderId],
+      onDocumentSelect() {},
+      onScopeSelect() {},
+      onHoverScope() {},
+    }),
+  );
+  assert.match(html, /aria-label="unsaved"/);
+  assert.match(html, /title="Has unresolved links"/);
+  assert.doesNotMatch(html, /title="No frontmatter"/);
+});
+
+test("binds hover semantics to the complete root, section and folder rows", async () => {
+  const source = await readFile(
+    new URL("./BigBrainSidebar.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /data-big-brain-root-row[\s\S]{0,500}onMouseEnter[\s\S]{0,200}onMouseLeave/,
+  );
+  assert.match(
+    source,
+    /data-sidebar-section[\s\S]{0,500}onMouseEnter[\s\S]{0,200}onMouseLeave/,
+  );
+  assert.match(
+    source,
+    /data-sidebar-branch-row[\s\S]{0,500}onMouseEnter[\s\S]{0,200}onMouseLeave/,
+  );
+});
+
 test("renders the original Big Brain header controls without exposing the source path", () => {
   const sourcePath = "/Users/example/Desktop/private-cortex";
   const html = renderToStaticMarkup(
@@ -304,6 +406,21 @@ test("uses Big Brain for the all-graph and the vault name for scoped/editor cont
       previewNodeId: null,
     }),
     "Cortex",
+  );
+
+  data.files = data.files.map((entry) => ({
+    ...entry,
+    moduleTitle: "Cortex Brain",
+  }));
+  assert.equal(
+    resolveBigBrainHeaderTitle(data, {
+      view: "editor",
+      selectedDocumentId: memoryFileId,
+      activeScopeId: agentsFolderId,
+      previewNodeId: null,
+    }),
+    "Cortex Brain",
+    "the source vault title is preserved verbatim",
   );
 });
 
