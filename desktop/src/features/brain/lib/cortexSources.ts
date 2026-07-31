@@ -1,4 +1,8 @@
 import type { CortexFile } from "@/features/brain/engine";
+import {
+  type BigBrainCorpus,
+  projectCortexModules,
+} from "@/features/brain/port/bigBrainProjection";
 
 import {
   PERSONAL_CORTEX_MODULE_ID,
@@ -41,6 +45,17 @@ export interface CortexRuntime {
   /** Subscribe to recomposed snapshots after one source changes. */
   subscribe(
     onUpdate: CortexModulesUpdate,
+    onError?: CortexSourceError,
+  ): Promise<() => void>;
+}
+
+/** Live Cortex source snapshots projected into the Big Brain domain model. */
+export interface BigBrainCortexRuntime {
+  /** Load and project the initial source snapshots. */
+  load(): Promise<BigBrainCorpus>;
+  /** Subscribe to a freshly projected corpus after any source changes. */
+  subscribe(
+    onUpdate: (corpus: BigBrainCorpus) => void,
     onError?: CortexSourceError,
   ): Promise<() => void>;
 }
@@ -190,10 +205,34 @@ export function createCortexRuntime(
   };
 }
 
+/** Project every snapshot from an existing Cortex runtime without caching UI state. */
+export function projectCortexRuntime(
+  runtime: CortexRuntime,
+): BigBrainCortexRuntime {
+  return {
+    async load() {
+      return projectCortexModules(await runtime.load());
+    },
+    subscribe(onUpdate, onError) {
+      return runtime.subscribe(
+        (modules) => onUpdate(projectCortexModules(modules)),
+        onError,
+      );
+    },
+  };
+}
+
 /** Create the production local-plus-relay Cortex runtime for one vault path. */
 export function createBrainCortexRuntime(path: string): CortexRuntime {
   return createCortexRuntime(
     [createLocalCortexSource(path), createRelayCortexSource()],
     [RELAY_CORTEX_MODULE_ID],
   );
+}
+
+/** Create the production live Big Brain corpus runtime for one vault path. */
+export function createBigBrainCortexRuntime(
+  path: string,
+): BigBrainCortexRuntime {
+  return projectCortexRuntime(createBrainCortexRuntime(path));
 }
