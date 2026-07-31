@@ -3,6 +3,7 @@
 // its reason (the shared entity value).
 
 import assert from "node:assert/strict";
+import { performance } from "node:perf_hooks";
 import test from "node:test";
 
 import { cortexToFacetNodes } from "./cortexToFacetNodes.ts";
@@ -57,4 +58,32 @@ test("layout places every node without overlap and reports a canvas size", () =>
       assert.ok(d > placed[i].r + placed[j].r, `nodes ${i} and ${j} overlap`);
     }
   }
+});
+
+test("layout keeps a production-sized 278-node graph off the interaction hot path", () => {
+  const nodes = Array.from({ length: 278 }, (_, index) => ({
+    id: `node-${index}`,
+    kind: "knowledge",
+    title: `Node ${index}`,
+    body: "",
+    facets: [],
+  }));
+  const edges = Array.from({ length: 2_530 }, (_, index) => ({
+    a: `node-${index % nodes.length}`,
+    b: `node-${(index * 17 + 1) % nodes.length}`,
+    facetType: "entity",
+    value: `relationship-${index}`,
+    weight: 1,
+    confidence: 1,
+  })).filter((edge) => edge.a !== edge.b);
+
+  const startedAt = performance.now();
+  const result = layout({ nodes, hubs: [], edges });
+  const elapsed = performance.now() - startedAt;
+
+  assert.equal(result.placed.length, nodes.length);
+  assert.ok(
+    elapsed < 500,
+    `expected production layout under 500ms, took ${elapsed.toFixed(1)}ms`,
+  );
 });

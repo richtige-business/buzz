@@ -12,8 +12,8 @@ import { onCortexChanged, startCortexWatch } from "./watchCortex.ts";
 /** Stable module identity for legacy brain-bearing relay notes. */
 export const RELAY_CORTEX_MODULE_ID = "relay-cortex";
 
-/** Callback that receives a freshly loaded module after its source changes. */
-export type CortexModuleUpdate = (module: CortexModule) => void;
+/** Callback that receives freshly loaded modules after one source changes. */
+export type CortexModuleUpdate = (modules: readonly CortexModule[]) => void;
 
 /** Callback for a live source reload that could not be completed. */
 export type CortexSourceError = (error: unknown) => void;
@@ -26,7 +26,7 @@ export interface CortexSource {
   /** Stable identity of the module produced by this source. */
   readonly moduleId: CortexModuleId;
   /** Load the source's current module snapshot. */
-  load(): Promise<CortexModule>;
+  load(): Promise<readonly CortexModule[]>;
   /** Subscribe to freshly loaded snapshots after source-specific changes. */
   subscribe(
     onUpdate: CortexModuleUpdate,
@@ -47,7 +47,7 @@ export interface CortexRuntime {
 
 /** Native operations used by the local Cortex source adapter. */
 export type LocalCortexSourceDependencies = {
-  importModule(path: string): Promise<CortexModule>;
+  importModules(path: string): Promise<readonly CortexModule[]>;
   startWatch(path: string): Promise<void>;
   onChanged(callback: () => void): Promise<() => void>;
 };
@@ -59,7 +59,7 @@ export type RelayCortexSourceDependencies = {
 };
 
 function reloadSource(
-  load: () => Promise<CortexModule>,
+  load: () => Promise<readonly CortexModule[]>,
   onUpdate: CortexModuleUpdate,
   onError: CortexSourceError,
 ): void {
@@ -75,12 +75,12 @@ function reloadSource(
 export function createLocalCortexSource(
   path: string,
   dependencies: LocalCortexSourceDependencies = {
-    importModule: importPersonalCortex,
+    importModules: importPersonalCortex,
     startWatch: startCortexWatch,
     onChanged: onCortexChanged,
   },
 ): CortexSource {
-  const load = () => dependencies.importModule(path);
+  const load = () => dependencies.importModules(path);
   return {
     moduleId: PERSONAL_CORTEX_MODULE_ID,
     load,
@@ -105,14 +105,16 @@ export function createRelayCortexSource(
     subscribe: subscribeRelayBrain,
   },
 ): CortexSource {
-  const load = async (): Promise<CortexModule> => ({
-    id: RELAY_CORTEX_MODULE_ID,
-    title: "Relay Cortex",
-    parentId: null,
-    source: "relay",
-    visibility: "shared",
-    files: await dependencies.readFiles(),
-  });
+  const load = async (): Promise<readonly CortexModule[]> => [
+    {
+      id: RELAY_CORTEX_MODULE_ID,
+      title: "Relay Cortex",
+      parentId: null,
+      source: "relay",
+      visibility: "shared",
+      files: await dependencies.readFiles(),
+    },
+  ];
   return {
     moduleId: RELAY_CORTEX_MODULE_ID,
     load,
@@ -132,11 +134,10 @@ export function createCortexRuntime(
   optionalModuleIds: readonly CortexModuleId[] = [],
 ): CortexRuntime {
   const optionalIds = new Set(optionalModuleIds);
-  const modulesBySourceId = new Map<CortexModuleId, CortexModule>();
+  const modulesBySourceId = new Map<CortexModuleId, readonly CortexModule[]>();
   const snapshot = (): CortexModule[] =>
     sources.flatMap((source) => {
-      const module = modulesBySourceId.get(source.moduleId);
-      return module ? [module] : [];
+      return modulesBySourceId.get(source.moduleId) ?? [];
     });
 
   return {
@@ -144,18 +145,18 @@ export function createCortexRuntime(
       const loaded = await Promise.all(
         sources.map(async (source) => {
           try {
-            return { source, module: await source.load() };
+            return { source, modules: await source.load() };
           } catch (error) {
             if (optionalIds.has(source.moduleId)) {
-              return { source, module: null };
+              return { source, modules: null };
             }
             throw error;
           }
         }),
       );
       modulesBySourceId.clear();
-      for (const { source, module } of loaded) {
-        if (module) modulesBySourceId.set(source.moduleId, module);
+      for (const { source, modules } of loaded) {
+        if (modules) modulesBySourceId.set(source.moduleId, modules);
       }
       return snapshot();
     },
@@ -165,8 +166,8 @@ export function createCortexRuntime(
         for (const source of sources) {
           try {
             const stop = await source.subscribe(
-              (module) => {
-                modulesBySourceId.set(source.moduleId, module);
+              (modules) => {
+                modulesBySourceId.set(source.moduleId, modules);
                 onUpdate(snapshot());
               },
               (error) => {

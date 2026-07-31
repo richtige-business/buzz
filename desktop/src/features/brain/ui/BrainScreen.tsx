@@ -89,8 +89,14 @@ function BrainWorkspace({
     [modules, mountedIds],
   );
   const scopedComposition = useMemo(
-    () => buildScopedBrainComposition(modules, mountedIds, scopeModuleId),
-    [modules, mountedIds, scopeModuleId],
+    () =>
+      buildScopedBrainComposition(
+        modules,
+        mountedIds,
+        scopeModuleId,
+        composition,
+      ),
+    [modules, mountedIds, scopeModuleId, composition],
   );
   const selectedNode =
     composition.graph.nodes.find(
@@ -323,17 +329,6 @@ export function BrainScreen() {
     }));
   };
 
-  const readyGraph = useMemo(
-    () =>
-      state.status === "ready"
-        ? buildBrainComposition(
-            state.modules,
-            initialMountedModuleIds(state.modules),
-          )
-        : null,
-    [state],
-  );
-
   return (
     <div className="flex h-full flex-col bg-background text-foreground">
       <header className="flex flex-wrap items-center gap-2 border-border border-b bg-card/50 px-4 py-2">
@@ -353,12 +348,6 @@ export function BrainScreen() {
           <RefreshCw />
           Reload
         </Button>
-        {state.status === "ready" && readyGraph && (
-          <span className="whitespace-nowrap text-muted-foreground text-xs">
-            {readyGraph.graph.nodes.length} nodes ·{" "}
-            {readyGraph.graph.edges.length} edges
-          </span>
-        )}
       </header>
 
       {state.status === "loading" && (

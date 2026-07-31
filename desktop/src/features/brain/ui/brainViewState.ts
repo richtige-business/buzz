@@ -37,7 +37,11 @@ export function reconcileMountedModuleIds(
   modules: readonly CortexModule[],
 ): Set<string> {
   const validIds = new Set(modules.map((module) => module.id));
-  return new Set([...mountedIds].filter((id) => validIds.has(id)));
+  const reconciled = new Set([...mountedIds].filter((id) => validIds.has(id)));
+  if (mountedIds instanceof Set && reconciled.size === mountedIds.size) {
+    return mountedIds;
+  }
+  return reconciled;
 }
 
 export function effectiveMountedModuleIds(
@@ -100,8 +104,11 @@ export function buildScopedBrainComposition(
   modules: readonly CortexModule[],
   mountedIds: ReadonlySet<string>,
   scopeModuleId: string | null,
+  activeComposition?: BrainGraph,
 ): BrainGraph {
-  if (!scopeModuleId) return buildBrainComposition(modules, mountedIds);
+  if (!scopeModuleId) {
+    return activeComposition ?? buildBrainComposition(modules, mountedIds);
+  }
   if (!moduleIsComposed(modules, mountedIds, scopeModuleId)) {
     return buildBrainGraph([]);
   }

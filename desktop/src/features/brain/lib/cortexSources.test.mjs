@@ -15,22 +15,65 @@ import {
 const preservedContent =
   '---\r\ntitle: "Keep: exact"\r\ntags: [one, two]\r\n---\r\n# Body  \r\n';
 
-test("imports an existing vault as one stable personal module without changing content", async () => {
+test("derives Cortex, Brain, and nested Sub-Brain modules from a production-sized vault", async () => {
+  const filler = Array.from({ length: 272 }, (_, index) => ({
+    path: `brains/products-brain/concepts/concept-${index}.md`,
+    content: `---\ntype: concept\ntags: [product]\n---\n# Concept ${index}`,
+  }));
   const imported = await importPersonalCortex("/vault", async (path) => ({
     sourcePath: path,
-    fileCount: 1,
-    files: [{ path: "brains/exact.md", content: preservedContent }],
+    fileCount: 278,
+    files: [
+      { path: "cortex.md", content: preservedContent },
+      { path: "brains/index.md", content: "---\ntype: index\n---\n# Brains" },
+      {
+        path: "brains/products-brain/products-brain.md",
+        content: "---\ntype: index\n---\n# Products Brain",
+      },
+      {
+        path: "brains/products-brain/medigen-brain/medigen-brain.md",
+        content: "---\ntype: index\n---\n# Medigen Brain",
+      },
+      {
+        path: "brains/products-brain/medigen-brain/overview.md",
+        content: preservedContent,
+      },
+      {
+        path: "archive/index.md",
+        content: "---\ntype: index\n---\n# Archive",
+      },
+      ...filler,
+    ],
   }));
 
-  assert.deepEqual(imported, {
-    id: PERSONAL_CORTEX_MODULE_ID,
-    title: "Personal Cortex",
-    parentId: null,
-    source: "local",
-    visibility: "private",
-    files: [{ path: "brains/exact.md", content: preservedContent }],
-  });
-  assert.equal(imported.files[0].content, preservedContent);
+  assert.equal(imported.length, 4);
+  assert.deepEqual(
+    imported.map(({ id, title, parentId }) => ({ id, title, parentId })),
+    [
+      { id: PERSONAL_CORTEX_MODULE_ID, title: "Cortex", parentId: null },
+      {
+        id: `${PERSONAL_CORTEX_MODULE_ID}:brains`,
+        title: "Brains",
+        parentId: PERSONAL_CORTEX_MODULE_ID,
+      },
+      {
+        id: `${PERSONAL_CORTEX_MODULE_ID}:brains/products-brain`,
+        title: "Products Brain",
+        parentId: `${PERSONAL_CORTEX_MODULE_ID}:brains`,
+      },
+      {
+        id: `${PERSONAL_CORTEX_MODULE_ID}:brains/products-brain/medigen-brain`,
+        title: "Medigen Brain",
+        parentId: `${PERSONAL_CORTEX_MODULE_ID}:brains/products-brain`,
+      },
+    ],
+  );
+  assert.equal(imported[2].files.length, 273);
+  assert.equal(imported[3].files[1].content, preservedContent);
+  assert.equal(
+    imported.some((module) => module.id.endsWith(":archive")),
+    false,
+  );
 });
 
 test("wraps existing relay files in a stable module without changing content", async () => {
@@ -41,7 +84,7 @@ test("wraps existing relay files in a stable module without changing content", a
     subscribe: async () => () => {},
   });
 
-  const module = await source.load();
+  const [module] = await source.load();
 
   assert.equal(module.id, RELAY_CORTEX_MODULE_ID);
   assert.equal(module.source, "relay");
@@ -57,16 +100,18 @@ test("the runtime reloads only the affected source and preserves the other modul
   const snapshots = [];
 
   const local = createLocalCortexSource("/vault", {
-    importModule: async () => {
+    importModules: async () => {
       localLoads += 1;
-      return {
-        id: PERSONAL_CORTEX_MODULE_ID,
-        title: "Personal Cortex",
-        parentId: null,
-        source: "local",
-        visibility: "private",
-        files: [{ path: "local.md", content: `local-${localLoads}` }],
-      };
+      return [
+        {
+          id: PERSONAL_CORTEX_MODULE_ID,
+          title: "Cortex",
+          parentId: null,
+          source: "local",
+          visibility: "private",
+          files: [{ path: "local.md", content: `local-${localLoads}` }],
+        },
+      ];
     },
     startWatch: async () => {},
     onChanged: async (callback) => {
@@ -87,11 +132,11 @@ test("the runtime reloads only the affected source and preserves the other modul
   const runtime = createCortexRuntime([local, relay], [RELAY_CORTEX_MODULE_ID]);
 
   assert.deepEqual(
-    (await runtime.load()).map((module) => module.files[0].content),
+    (await runtime.load()).map((module) => module.files[0]?.content),
     ["local-1", "relay-1"],
   );
   await runtime.subscribe((modules) =>
-    snapshots.push(modules.map((module) => module.files[0].content)),
+    snapshots.push(modules.map((module) => module.files[0]?.content)),
   );
   localChange();
   await new Promise((resolve) => setImmediate(resolve));

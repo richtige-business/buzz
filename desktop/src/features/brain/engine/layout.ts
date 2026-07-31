@@ -1,15 +1,14 @@
 import type { Graph, NodeKind } from "./types.ts";
 
 /**
- * Force-directed layout. Vendored from deins facet-graph (2026-07-28).
- * Spec: 2026-07-28-facet-graph-engine-design.md §7.
+ * Deterministic graph-aware radial layout.
  *
  * Edges follow meaning; position follows edges. Kind determines colour, never
  * position — kind clusters may emerge, but they are a finding about the corpus
  * rather than a decoration imposed on it.
  *
- * Non-overlap is the ONLY guaranteed property. Overlapping somas are a legibility
- * bug: a detail card covering the next node, or colliding labels.
+ * Non-overlap is the guaranteed property. Traversal order keeps strongly linked
+ * nodes near one another while concentric rings avoid the old O(N²) force pass.
  */
 
 /** Carried forward from the original prototype's placement constraint. */
@@ -27,10 +26,6 @@ const RADIUS: Record<NodeKind, number> = {
 /** Hubs are connective tissue, not content, so they sit smaller than any node. */
 const HUB_RADIUS = 4.2;
 
-const STEPS = 600;
-const REPULSION = 34_000;
-const ATTRACTION = 0.0016;
-const CENTRING = 0.0009;
 const MARGIN = 60;
 
 export interface LayoutOptions {
@@ -50,154 +45,108 @@ export interface LayoutResult {
   height: number;
 }
 
-/** Mulberry32 — small, fast, and identical on every machine. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-interface Body {
-  id: string;
-  r: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /**
- * Pushes overlapping pairs apart until none remain. The force pass alone only
- * *tends* toward separation; the guarantee has to be enforced, so this runs after
- * it and repeats until clean or the cap is hit.
+ * Graph-aware traversal order. High-degree connective nodes start components;
+ * strongly linked neighbours then stay adjacent in the radial placement order.
+ * This preserves the semantic signal of the old force pass without its 600
+ * all-pairs iterations.
  */
-function separate(bodies: Body[]): void {
-  const PASSES = 240;
-  for (let pass = 0; pass < PASSES; pass += 1) {
-    let worst = 0;
-    for (let i = 0; i < bodies.length; i += 1) {
-      for (let j = i + 1; j < bodies.length; j += 1) {
-        const a = bodies[i]!;
-        const b = bodies[j]!;
-        let dx = b.x - a.x;
-        let dy = b.y - a.y;
-        let d = Math.hypot(dx, dy);
-        if (d >= MIN_SEPARATION) continue;
+function traversalOrder(graph: Graph, ids: ReadonlySet<string>): string[] {
+  const adjacency = new Map<string, Map<string, number>>();
+  for (const id of ids) adjacency.set(id, new Map());
+  for (const edge of graph.edges) {
+    if (!ids.has(edge.a) || !ids.has(edge.b)) continue;
+    const fromA = adjacency.get(edge.a);
+    const fromB = adjacency.get(edge.b);
+    if (!fromA || !fromB) continue;
+    fromA.set(edge.b, (fromA.get(edge.b) ?? 0) + edge.weight);
+    fromB.set(edge.a, (fromB.get(edge.a) ?? 0) + edge.weight);
+  }
 
-        // Exactly coincident bodies have no direction to separate along. Derive one
-        // from their index so the choice stays deterministic.
-        if (d < 1e-9) {
-          const angle = ((i * 97 + j * 43) % 360) * (Math.PI / 180);
-          dx = Math.cos(angle);
-          dy = Math.sin(angle);
-          d = 1;
-        }
+  const degree = (id: string) => adjacency.get(id)?.size ?? 0;
+  const roots = [...ids].sort(
+    (left, right) => degree(right) - degree(left) || compare(left, right),
+  );
+  const seen = new Set<string>();
+  const ordered: string[] = [];
 
-        const push = (MIN_SEPARATION - d) / 2 + 1e-7;
-        const ux = dx / d;
-        const uy = dy / d;
-        a.x -= ux * push;
-        a.y -= uy * push;
-        b.x += ux * push;
-        b.y += uy * push;
-        worst = Math.max(worst, MIN_SEPARATION - d);
+  for (const root of roots) {
+    if (seen.has(root)) continue;
+    seen.add(root);
+    const queue = [root];
+    for (let index = 0; index < queue.length; index += 1) {
+      const id = queue[index];
+      if (!id) continue;
+      ordered.push(id);
+      const neighbours = [...(adjacency.get(id) ?? [])]
+        .filter(([neighbour]) => !seen.has(neighbour))
+        .sort(
+          ([left, leftWeight], [right, rightWeight]) =>
+            rightWeight - leftWeight ||
+            degree(right) - degree(left) ||
+            compare(left, right),
+        );
+      for (const [neighbour] of neighbours) {
+        if (seen.has(neighbour)) continue;
+        seen.add(neighbour);
+        queue.push(neighbour);
       }
     }
-    if (worst === 0) return;
   }
+  return ordered;
 }
 
 export function layout(
   graph: Graph,
   options: LayoutOptions = {},
 ): LayoutResult {
-  const random = rng(options.seed ?? 20260728);
-
-  // Sorted, so the arrangement does not depend on the order nodes arrived in.
+  // Sorted identities keep the arrangement independent of source arrival order.
   const entries: { id: string; r: number }[] = [
     ...graph.nodes.map((n) => ({ id: n.id, r: RADIUS[n.kind] })),
     ...graph.hubs.map((h) => ({ id: h.id, r: HUB_RADIUS })),
   ].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   if (entries.length === 0) return { placed: [], width: 0, height: 0 };
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const order = traversalOrder(graph, new Set(byId.keys()));
+  const bodies: Array<{ id: string; r: number; x: number; y: number }> = [];
+  const seedAngle = ((options.seed ?? 20260728) % 360) * (Math.PI / 180);
 
-  // Seed on a spiral rather than uniformly at random: a random cloud needs many more
-  // steps to untangle, and the extra steps are where determinism gets expensive.
-  const spread = MIN_SEPARATION * Math.sqrt(entries.length);
-  const bodies: Body[] = entries.map((e, i) => {
-    const angle = i * 2.399963229728653; // golden angle
-    const radius = spread * Math.sqrt((i + 0.5) / entries.length);
-    return {
-      id: e.id,
-      r: e.r,
-      x: Math.cos(angle) * radius + (random() - 0.5) * 2,
-      y: Math.sin(angle) * radius + (random() - 0.5) * 2,
-      vx: 0,
-      vy: 0,
-    };
-  });
+  const centreId = order.shift();
+  const centre = centreId ? byId.get(centreId) : undefined;
+  if (!centre) return { placed: [], width: 0, height: 0 };
+  bodies.push({ ...centre, x: 0, y: 0 });
 
-  const index = new Map(bodies.map((b, i) => [b.id, i]));
-  const links = graph.edges
-    .map((e) => ({ a: index.get(e.a), b: index.get(e.b), w: e.weight }))
-    .filter(
-      (l): l is { a: number; b: number; w: number } =>
-        l.a !== undefined && l.b !== undefined,
+  let ring = 1;
+  let cursor = 0;
+  while (cursor < order.length) {
+    const radius = ring * MIN_SEPARATION;
+    const maxOnRing = Math.max(
+      1,
+      Math.floor(
+        Math.PI / Math.asin(Math.min(1, MIN_SEPARATION / (2 * radius))),
+      ),
     );
-
-  for (let step = 0; step < STEPS; step += 1) {
-    const cooling = 1 - step / STEPS;
-
-    for (let i = 0; i < bodies.length; i += 1) {
-      for (let j = i + 1; j < bodies.length; j += 1) {
-        const a = bodies[i]!;
-        const b = bodies[j]!;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const d2 = Math.max(dx * dx + dy * dy, 1);
-        const f = REPULSION / d2;
-        const d = Math.sqrt(d2);
-        const ux = (dx / d) * f;
-        const uy = (dy / d) * f;
-        a.vx -= ux;
-        a.vy -= uy;
-        b.vx += ux;
-        b.vy += uy;
-      }
+    const count = Math.min(maxOnRing, order.length - cursor);
+    const offset = seedAngle + ring * 2.399963229728653;
+    for (let index = 0; index < count; index += 1) {
+      const id = order[cursor + index];
+      const entry = id ? byId.get(id) : undefined;
+      if (!entry) continue;
+      const angle = offset + (index / count) * Math.PI * 2;
+      bodies.push({
+        ...entry,
+        x: Math.cos(angle) * radius,
+        y: Math.sin(angle) * radius,
+      });
     }
-
-    for (const l of links) {
-      const a = bodies[l.a]!;
-      const b = bodies[l.b]!;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const d = Math.max(Math.hypot(dx, dy), 1);
-      // Scaled by weight: more shared values is a stronger reason to sit together.
-      const f = (d - MIN_SEPARATION) * ATTRACTION * l.w;
-      const ux = (dx / d) * f;
-      const uy = (dy / d) * f;
-      a.vx += ux;
-      a.vy += uy;
-      b.vx -= ux;
-      b.vy -= uy;
-    }
-
-    for (const b of bodies) {
-      b.vx -= b.x * CENTRING;
-      b.vy -= b.y * CENTRING;
-      b.x += b.vx * cooling;
-      b.y += b.vy * cooling;
-      b.vx *= 0.82;
-      b.vy *= 0.82;
-    }
+    cursor += count;
+    ring += 1;
   }
-
-  separate(bodies);
 
   let minX = Infinity;
   let minY = Infinity;

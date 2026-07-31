@@ -81,10 +81,17 @@ export function buildBrainFlowNodes(
 ): RFNode<FacetNodeData>[] {
   const { graph, layout } = data;
   const kindOf = new Map(graph.nodes.map((node) => [node.id, node.kind]));
-  const titleOf = new Map(graph.nodes.map((node) => [node.id, node.title]));
+  const titleOf = new Map([
+    ...graph.nodes.map((node) => [node.id, node.title] as const),
+    ...graph.hubs.map(
+      (hub) => [hub.id, `${hub.facetType}: ${hub.value}`] as const,
+    ),
+  ]);
   return layout.placed.map((placed) => {
     const kind = kindOf.get(placed.id);
-    const diameter = placed.r * NODE_SCALE;
+    const title = titleOf.get(placed.id) ?? placed.id;
+    const interactive = kind !== undefined;
+    const diameter = Math.max(48, placed.r * NODE_SCALE);
     return {
       id: placed.id,
       type: "facet",
@@ -93,13 +100,16 @@ export function buildBrainFlowNodes(
         y: placed.y - diameter / 2,
       },
       data: {
-        title: titleOf.get(placed.id) ?? placed.id,
+        title,
         color: kind ? KIND_COLOR[kind] : HUB_COLOR,
         d: diameter,
         selected: placed.id === selectedNodeId,
       },
       draggable: false,
       selectable: false,
+      focusable: interactive,
+      ariaRole: interactive ? "button" : "img",
+      ariaLabel: interactive ? `Open ${title}` : title,
     };
   });
 }
@@ -114,9 +124,7 @@ export function buildBrainFlowEdges(data: BrainGraph): RFEdge[] {
       strokeWidth: Math.min(3, edge.weight),
       opacity: 0.7,
     },
-    label: `${edge.facetType}: ${edge.value}`,
-    labelStyle: { fill: "hsl(var(--muted-foreground))" },
-    labelShowBg: false,
+    ariaLabel: `${edge.facetType}: ${edge.value}`,
   }));
 }
 
@@ -148,14 +156,17 @@ export function BrainGraphFlow({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        onNodeClick={(_, node) => onNodeSelect?.(node.id)}
+        onNodeClick={(_, node) => {
+          if (node.focusable) onNodeSelect?.(node.id);
+        }}
         fitView
-        fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
-        minZoom={0.05}
+        fitViewOptions={{ padding: 0.12, minZoom: 0.2, maxZoom: 1 }}
+        minZoom={0.2}
         maxZoom={6}
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
+        nodesFocusable
         onlyRenderVisibleElements
         proOptions={{ hideAttribution: true }}
         colorMode={isDark ? "dark" : "light"}
