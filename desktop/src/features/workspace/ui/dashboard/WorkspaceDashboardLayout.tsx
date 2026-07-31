@@ -2,6 +2,7 @@ import type * as React from "react";
 import { Plus } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
+import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
 import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
@@ -38,16 +39,18 @@ export function WorkspaceDashboardLayout({
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
       data-testid="workspace-dashboard"
     >
-      <div className="absolute right-5 top-4 z-10">
+      <WorkspaceSurfaceBars />
+
+      <div className="absolute right-5 top-4 z-30">
         <AddWidgetMenu options={widgetOptions} />
       </div>
 
-      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-8 pb-8 pt-12">
+      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-8 pb-8 pt-10">
         <header className="text-center">
           <p className="text-2xs font-bold uppercase tracking-[0.16em] text-primary/70">
             {kicker}
           </p>
-          <h2 className="mt-2 font-serif text-2xl font-medium tracking-tight text-foreground">
+          <h2 className="mt-3 font-serif text-4xl font-medium tracking-tight text-foreground">
             {title}
           </h2>
           {subtitle ? (

@@ -11,10 +11,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 /**
  * The globally centred agent bar.
  *
- * Geometry is transferred from the design reference at Buzz scale: bar 32px
- * tall (reference 31px in a 39px chrome → 32px in Buzz's 40px chrome), 3px/7px
- * padding, 5px gap, 11px radius; agent 24px with a 20px orb inset 2px; add
- * button 22px, first in the row.
+ * Geometry is transferred from the design reference at Buzz scale: bar 40px tall,
+ * 4px/9px padding, 6px gap, 13px radius; agent 30px with a 26px orb inset 2px;
+ * add button 28px, first in the row. Scaled up from the reference's 31px bar
+ * now that it sits on the surface rather than in the window header.
  *
  * Fixed px on purpose: this bar sits in the top chrome beside the macOS traffic
  * lights, which ignore the app's Cmd +/- rem zoom — matching the deliberate
@@ -38,19 +38,19 @@ export function WorkspaceAgentBar({
 
   return (
     <div
-      className="flex h-[32px] items-center gap-[5px] rounded-[11px] border border-border/45 bg-background/55 px-[7px] py-[3px] backdrop-blur-sm"
+      className="flex h-[40px] items-center gap-[6px] rounded-[13px] border border-border/45 bg-background/55 px-[9px] py-[4px] backdrop-blur-sm"
       data-testid="workspace-agent-bar"
     >
       <Tooltip>
         <TooltipTrigger asChild>
           <button
             aria-label="New agent"
-            className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border border-dashed border-border text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+            className="grid h-[28px] w-[28px] shrink-0 place-items-center rounded-full border border-dashed border-border text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
             data-testid="workspace-agent-add"
             onClick={onAddAgent}
             type="button"
           >
-            <Plus className="size-[11px]" />
+            <Plus className="size-[13px]" />
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom">New agent</TooltipContent>
@@ -64,7 +64,7 @@ export function WorkspaceAgentBar({
         />
       ) : null}
 
-      <span aria-hidden className="h-[17px] w-px shrink-0 bg-border/70" />
+      <span aria-hidden className="h-[21px] w-px shrink-0 bg-border/70" />
 
       {specialists.map((agent) => (
         <AgentOrbButton
@@ -92,7 +92,7 @@ function AgentOrbButton({ agent, isActive, onSelect }: AgentOrbButtonProps) {
           aria-label={agent.name}
           aria-pressed={isActive}
           className={cn(
-            "relative h-[24px] w-[24px] shrink-0 rounded-full p-[2px] transition-shadow",
+            "relative h-[30px] w-[30px] shrink-0 rounded-full p-[2px] transition-shadow",
             isActive && "bg-sidebar-accent shadow-[0_0_0_1px_hsl(var(--ring))]",
           )}
           data-agent-id={agent.id}
@@ -104,7 +104,7 @@ function AgentOrbButton({ agent, isActive, onSelect }: AgentOrbButtonProps) {
           {agent.online ? (
             <i
               aria-hidden
-              className="absolute bottom-0 right-0 size-[6px] rounded-full border border-background bg-emerald-600"
+              className="absolute bottom-0 right-0 size-[7px] rounded-full border border-background bg-emerald-600"
             />
           ) : null}
         </button>

@@ -19,7 +19,6 @@ import {
   WORKSPACE_DASHBOARD_NAV,
   WORKSPACE_RESOURCE_NAV,
 } from "@/features/workspace/model/workspaceNavigation";
-import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import {
   COUNCIL_ENTRIES,
   RECENT_CHATS,
@@ -28,11 +27,10 @@ import {
 /**
  * The scope-aware resource navigation shown at the top of the sidebar.
  *
- * Home and Spaces share the same five destinations; only the Dashboard target
- * differs by scope. Home adds a "More" overflow entry, matching the reference.
+ * Home and Spaces share the same destinations, including the "More" overflow —
+ * only the Dashboard target differs by scope.
  */
 export function WorkspaceSidebarNav() {
-  const { area } = useWorkspaceShell();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -54,38 +52,36 @@ export function WorkspaceSidebarNav() {
           </SidebarMenuButton>
         </SidebarMenuItem>
       ))}
-      {area === "home" ? (
-        <SidebarMenuItem>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <SidebarMenuButton data-testid="workspace-nav-more" type="button">
-                <MoreHorizontal className="size-4" />
-                <SidebarMenuLabel>More</SidebarMenuLabel>
-              </SidebarMenuButton>
-            </DropdownMenuTrigger>
-            {/* Keeps Buzz destinations reachable that the workspace sidebar no
-                longer lists directly, so nothing becomes orphaned. */}
-            <DropdownMenuContent align="start" side="right">
-              <DropdownMenuItem
-                data-testid="open-pulse-view"
-                onSelect={() => void navigate({ to: "/pulse" })}
-              >
-                Pulse
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => void navigate({ to: "/reminders" })}
-              >
-                Reminders
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => void navigate({ to: "/settings" })}
-              >
-                Settings
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </SidebarMenuItem>
-      ) : null}
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton data-testid="workspace-nav-more" type="button">
+              <MoreHorizontal className="size-4" />
+              <SidebarMenuLabel>More</SidebarMenuLabel>
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          {/* Keeps Buzz destinations reachable that the workspace sidebar no
+              longer lists directly, so nothing becomes orphaned. */}
+          <DropdownMenuContent align="start" side="right">
+            <DropdownMenuItem
+              data-testid="open-pulse-view"
+              onSelect={() => void navigate({ to: "/pulse" })}
+            >
+              Pulse
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => void navigate({ to: "/reminders" })}
+            >
+              Reminders
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => void navigate({ to: "/settings" })}
+            >
+              Settings
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
     </SidebarMenu>
   );
 }

@@ -71,12 +71,9 @@ export function HomeDashboard() {
     <WorkspaceDashboardLayout
       composer={
         <>
-          <WorkspaceComposer
-            onSubmit={() => void openPersonalChat()}
-            placeholder="Ask anything, start a task, or brief your agents…"
-            tools={HOME_COMPOSER_TOOLS}
-          />
-          <div className="mx-auto mt-4 grid w-full max-w-2xl grid-cols-3 gap-2.5">
+          {/* Suggestions sit above the composer, so the input stays the last
+              thing before the edge of the surface. */}
+          <div className="mx-auto mb-4 grid w-full max-w-2xl grid-cols-3 gap-2.5">
             {PROMPTS.map((prompt) => (
               <button
                 className="rounded-xl border border-border bg-card/60 p-3 text-left transition-colors hover:bg-card"
@@ -97,6 +94,11 @@ export function HomeDashboard() {
               </button>
             ))}
           </div>
+          <WorkspaceComposer
+            onSubmit={() => void openPersonalChat()}
+            placeholder="Ask anything, start a task, or brief your agents…"
+            tools={HOME_COMPOSER_TOOLS}
+          />
         </>
       }
       kicker="Personal workspace"
@@ -135,8 +137,8 @@ export function HomeDashboard() {
           />
         </div>
 
-        <div className="size-[132px]" data-testid="workspace-hero-orb">
-          <GalaxyOrb color={tone} />
+        <div className="size-[196px]" data-testid="workspace-hero-orb">
+          <GalaxyOrb color={tone} glasses interactive />
         </div>
 
         <div className="flex flex-col gap-3">

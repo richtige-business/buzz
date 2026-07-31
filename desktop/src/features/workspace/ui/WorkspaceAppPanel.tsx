@@ -3,29 +3,33 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { findWorkspaceApp } from "@/features/workspace/model/workspaceApps";
 import { BrandIcon } from "@/features/workspace/ui/BrandIcon";
-import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 
 /**
  * The connected app opened beside the active conversation.
  *
- * Rendered as a panel over the right of the conversation surface, matching the
- * reference: browser chrome on top, the app's working surface beneath.
+ * A sibling card in the two-pane layout — never an overlay. Per the design
+ * bundle it takes flex 1.35 against the chat column's .85 and runs the full
+ * height of the row, so it extends past the composer instead of covering the
+ * conversation.
  */
-export function WorkspaceAppPanel() {
-  const shell = useOptionalWorkspaceShell();
-  const app = shell?.activeApp ? findWorkspaceApp(shell.activeApp) : undefined;
+export function WorkspaceAppPanel({
+  app: appId,
+  onClose,
+}: {
+  app: string;
+  onClose: () => void;
+}) {
+  const app = findWorkspaceApp(appId);
 
-  if (!shell || !app) {
+  if (!app) {
     return null;
   }
 
   const Icon = app.icon;
 
-  // z-45 puts the panel above the chat header (z-30/z-40) so its own browser
-  // chrome and close control stay reachable, matching the reference overlay.
   return (
     <aside
-      className="absolute inset-y-2.5 right-2.5 z-45 flex w-[42%] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+      className="flex min-h-0 min-w-0 flex-[1.35] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
       data-testid="workspace-app-panel"
     >
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/60 px-2.5">
@@ -43,7 +47,7 @@ export function WorkspaceAppPanel() {
           aria-label={`Close ${app.name}`}
           className="size-6"
           data-testid="workspace-app-panel-close"
-          onClick={() => shell.setActiveApp(null)}
+          onClick={onClose}
           size="icon"
           variant="ghost"
         >

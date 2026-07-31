@@ -7,6 +7,10 @@ type GalaxyOrbProps = {
   /** Agent tint as a CSS hex string. */
   color: string;
   className?: string;
+  /** Show the orb's glasses accessory, as on the agent-workspace dashboard. */
+  glasses?: boolean;
+  /** Follow the cursor and shrink slightly on hover. */
+  interactive?: boolean;
 };
 
 /**
@@ -17,7 +21,12 @@ type GalaxyOrbProps = {
  * parent and must not sit on a coloured background (that is what produced the
  * "dark ring around a small orb" in earlier attempts).
  */
-export function GalaxyOrb({ color, className }: GalaxyOrbProps) {
+export function GalaxyOrb({
+  color,
+  className,
+  glasses = false,
+  interactive = false,
+}: GalaxyOrbProps) {
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const handleRef = React.useRef<ReturnType<typeof registerOrb> | null>(null);
   // Held in a ref so a tint change never tears down and re-registers the orb;
@@ -30,13 +39,16 @@ export function GalaxyOrb({ color, className }: GalaxyOrbProps) {
     if (!canvas) {
       return;
     }
-    const handle = registerOrb(canvas, colorRef.current);
+    const handle = registerOrb(canvas, colorRef.current, {
+      glasses,
+      interactive,
+    });
     handleRef.current = handle;
     return () => {
       handleRef.current = null;
       handle.dispose();
     };
-  }, []);
+  }, [glasses, interactive]);
 
   React.useEffect(() => {
     handleRef.current?.setColor(color);

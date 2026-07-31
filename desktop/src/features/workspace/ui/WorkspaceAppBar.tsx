@@ -18,7 +18,7 @@ export function WorkspaceAppBar({
 }) {
   return (
     <div
-      className="flex h-[32px] items-center gap-1 rounded-[11px] border border-border/45 bg-background/55 px-1.5 py-[3px] backdrop-blur-sm"
+      className="flex h-[40px] items-center gap-1.5 rounded-[13px] border border-border/45 bg-background/55 px-2 py-[4px] backdrop-blur-sm"
       data-testid="workspace-app-bar"
     >
       {WORKSPACE_APPS.map((app) => {
@@ -31,7 +31,7 @@ export function WorkspaceAppBar({
                 aria-label={app.name}
                 aria-pressed={isActive}
                 className={cn(
-                  "grid size-6 place-items-center rounded-md transition-colors",
+                  "grid size-8 place-items-center rounded-lg transition-colors",
                   isActive
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
@@ -41,9 +41,9 @@ export function WorkspaceAppBar({
                 type="button"
               >
                 {Icon ? (
-                  <Icon className="size-3.5" />
+                  <Icon className="size-[17px]" />
                 ) : (
-                  <BrandIcon className="size-3.5" name={app.name} />
+                  <BrandIcon className="size-[17px]" name={app.name} />
                 )}
               </button>
             </TooltipTrigger>

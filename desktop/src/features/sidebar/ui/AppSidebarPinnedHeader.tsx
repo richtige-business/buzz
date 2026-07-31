@@ -68,6 +68,7 @@ export function AppSidebarPinnedHeader({
       data-testid="sidebar-pinned-header"
     >
       <WorkspaceSidebarGlobalActions />
+      <WorkspaceScopeSwitch />
       <TopbarSearch
         channelLabels={channelLabels}
         channels={searchChannels}
@@ -81,7 +82,6 @@ export function AppSidebarPinnedHeader({
         onCreateChannel={onCreateChannel}
         suggestionChannels={suggestionChannels}
       />
-      <WorkspaceScopeSwitch />
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   type ResourceScope,
   useWorkspaceShell,
 } from "@/features/workspace/model/WorkspaceShellContext";
+import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
 
 /**
  * Shared chrome for the resource pages (Library, Automations, Plugins,
@@ -46,7 +47,9 @@ export function WorkspacePageShell({
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
       data-testid={`workspace-page-${title.toLowerCase()}`}
     >
-      <div className="mx-auto w-full max-w-5xl px-[7.5%] pb-14 pt-10">
+      <WorkspaceSurfaceBars />
+
+      <div className="mx-auto w-full max-w-5xl px-[7.5%] pb-14 pt-6">
         <div className="mb-7 flex items-end justify-between gap-4">
           <div>
             <h2 className="mb-1 text-xl font-medium tracking-tight text-foreground">

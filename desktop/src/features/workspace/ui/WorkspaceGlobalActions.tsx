@@ -54,6 +54,8 @@ export function WorkspaceGlobalActions({
   onOpenMarketplace,
 }: WorkspaceGlobalActionsProps) {
   const inboxBadgeCount = useOptionalWorkspaceShell()?.inboxBadgeCount ?? 0;
+  // Order: the everyday destinations sit inboard, Marketplace — the one you
+  // reach for occasionally — sits at the outer edge.
   const actions = [
     {
       icon: Brain,
@@ -62,15 +64,8 @@ export function WorkspaceGlobalActions({
       testId: "open-brain-view",
     },
     {
-      icon: Store,
-      label: "Marketplace",
-      onSelect: onOpenMarketplace,
-      testId: "workspace-open-marketplace",
-    },
-    {
       // Keeps the id Buzz's suites already use for "open the agents view";
-      // the destination moved from the sidebar to the top chrome, the
-      // behaviour did not.
+      // the destination moved within the shell, the behaviour did not.
       icon: Bot,
       label: "Agents",
       onSelect: onOpenAgents,
@@ -87,6 +82,12 @@ export function WorkspaceGlobalActions({
       label: "Calendar",
       onSelect: onOpenCalendar,
       testId: "workspace-open-calendar",
+    },
+    {
+      icon: Store,
+      label: "Marketplace",
+      onSelect: onOpenMarketplace,
+      testId: "workspace-open-marketplace",
     },
   ];
 

@@ -42,10 +42,10 @@ export const WORKSPACE_RESOURCE_NAV: readonly WorkspaceNavItem[] = [
   },
   {
     // Points at Buzz's real Workflows feature (kind 30620) rather than a
-    // second page: Automations is the user-facing name for it, and scheduled
-    // runs are a view inside it. A separate "Scheduled" page would be exactly
-    // the duplicate the workspace design rules out.
-    label: "Automations",
+    // second page: Tasks is the user-facing name for it, and scheduled runs
+    // are a view inside it. A separate "Scheduled" page would be exactly the
+    // duplicate the workspace design rules out.
+    label: "Tasks",
     icon: Zap,
     to: "/workflows",
     testId: "open-workflows-view",

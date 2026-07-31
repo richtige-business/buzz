@@ -19,11 +19,13 @@ export function WorkspaceComposer({
   className,
   onSubmit,
   placeholder,
+  testId = "workspace-composer-input",
   tools,
 }: {
   className?: string;
   onSubmit?: (value: string) => void;
   placeholder: string;
+  testId?: string;
   tools: readonly {
     label: string;
     icon: React.ComponentType<{ className?: string }>;
@@ -45,7 +47,7 @@ export function WorkspaceComposer({
       <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-lg">
         <textarea
           className="block h-12 w-full resize-none bg-transparent px-4 pt-3.5 text-xs text-foreground outline-hidden placeholder:text-muted-foreground"
-          data-testid="workspace-composer-input"
+          data-testid={testId}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {

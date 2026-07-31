@@ -41,16 +41,43 @@ export type OrbHandle = {
   dispose: () => void;
 };
 
+export type OrbOptions = {
+  /**
+   * Show the orb's glasses accessory. `glasses_2` is the variant the
+   * agent-workspace dashboard uses.
+   */
+  glasses?: boolean;
+  /**
+   * Follow the cursor and shrink slightly on hover, as on the agent-workspace
+   * dashboard. Off for the small orbs in the agent bar.
+   */
+  interactive?: boolean;
+};
+
 type OrbInstance = {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D | null;
   color: THREE.Color;
   /** Device-pixel size of this orb's backing store. */
   pixels: number;
+  glasses: boolean;
+  interactive: boolean;
+  /** Normalised cursor target, spring-smoothed into `rot`. */
+  target: { x: number; y: number };
+  rot: { x: number; y: number };
+  hovered: boolean;
+  springScale: number;
+  detach: () => void;
+};
+
+type OrbGeometrySet = {
+  orb: THREE.BufferGeometry;
+  /** The `glasses_2` accessory, already in the orb's local space. */
+  glasses: THREE.Object3D | null;
 };
 
 let stage: Stage | null = null;
-let geometryPromise: Promise<THREE.BufferGeometry> | null = null;
+let geometryPromise: Promise<OrbGeometrySet> | null = null;
 
 /**
  * Parse a hex colour into raw 0..1 channels without any colour-space
@@ -64,7 +91,15 @@ function setRawHex(target: THREE.Color, hex: string): void {
   target.setRGB(parsed.r, parsed.g, parsed.b, THREE.LinearSRGBColorSpace);
 }
 
-function loadOrbGeometry(): Promise<THREE.BufferGeometry> {
+/**
+ * The round beige glasses. In the agent-workspace orb this is the `glasses`
+ * variant, which is the one that gets re-materialled to beige — the other
+ * variants keep the mesh's own materials.
+ */
+const GLASSES_NODE = "glasses";
+const GLASSES_COLOUR = "#EAAD89";
+
+function loadOrbGeometry(): Promise<OrbGeometrySet> {
   if (geometryPromise) {
     return geometryPromise;
   }
@@ -72,7 +107,8 @@ function loadOrbGeometry(): Promise<THREE.BufferGeometry> {
   geometryPromise = new Promise((resolve) => {
     // The shader raymarches an analytic sphere, so a smooth sphere is a
     // faithful stand-in if the mesh is unavailable (e.g. asset not deployed).
-    const fallback = () => resolve(new THREE.SphereGeometry(1, 96, 96));
+    const fallback = () =>
+      resolve({ orb: new THREE.SphereGeometry(1, 96, 96), glasses: null });
     try {
       const draco = new DRACOLoader();
       draco.setDecoderPath(DRACO_PATH);
@@ -81,17 +117,24 @@ function loadOrbGeometry(): Promise<THREE.BufferGeometry> {
       loader.load(
         MODEL_URL,
         (gltf) => {
-          let found: THREE.BufferGeometry | null = null;
+          let orb: THREE.BufferGeometry | null = null;
+          let glasses: THREE.Object3D | null = null;
           gltf.scene.traverse((object) => {
-            if (!found && (object as THREE.Mesh).isMesh) {
+            if (object.name === GLASSES_NODE && !glasses) {
+              glasses = object;
+            }
+            if (!orb && (object as THREE.Mesh).isMesh) {
               const mesh = object as THREE.Mesh;
-              if (mesh.name === "orb" || !found) {
-                found = mesh.geometry;
+              if (mesh.name === "orb" || !orb) {
+                orb = mesh.geometry;
               }
             }
           });
           draco.dispose();
-          resolve(found ?? new THREE.SphereGeometry(1, 96, 96));
+          resolve({
+            orb: orb ?? new THREE.SphereGeometry(1, 96, 96),
+            glasses,
+          });
         },
         undefined,
         fallback,
@@ -108,17 +151,26 @@ class Stage {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
+  /** Outer group: carries per-instance rotation and scale. */
   private readonly group = new THREE.Group();
+  /** Inner group: carries the fixed normalisation onto a unit sphere. */
+  private readonly modelGroup = new THREE.Group();
   private readonly clock = new THREE.Clock();
   private readonly uniforms: Record<string, THREE.IUniform>;
   private readonly instances = new Set<OrbInstance>();
 
   private mesh: THREE.Mesh | null = null;
+  private glasses: THREE.Object3D | null = null;
   private currentPixels = 0;
   private smoothedOutput = 0;
   private smoothedScale = 1;
-  /** Silhouette-derived scale that makes the orb fill its frame. */
+  /** Silhouette-derived scale that makes the bare orb fill its frame. */
   private fitScale = 1;
+  /**
+   * Fit for orbs wearing the glasses. The accessory sits proud of the sphere,
+   * so at full cursor rotation it would otherwise be clipped by the frame.
+   */
+  private glassesFitScale = 1;
 
   constructor() {
     this.renderer = new THREE.WebGLRenderer({
@@ -160,13 +212,14 @@ class Stage {
       new RoomEnvironment(),
       0.04,
     ).texture;
+    this.group.add(this.modelGroup);
     this.scene.add(this.group);
 
     // Start on an analytic sphere so the orb is never invisible, then swap in
     // the canonical mesh once the 3 MB Draco asset has decoded.
     this.buildMesh(new THREE.SphereGeometry(1, 96, 96));
     void loadOrbGeometry()
-      .then((geometry) => this.applyGeometry(geometry))
+      .then((set) => this.applyGeometry(set))
       .catch((error: unknown) => {
         console.error("[deins] galaxy orb mesh failed to load", error);
       });
@@ -204,18 +257,46 @@ class Stage {
     material.customProgramCacheKey = () => "deins-galaxy-orb-v1";
 
     const mesh = new THREE.Mesh(geometry, material);
-    this.group.add(mesh);
+    this.modelGroup.add(mesh);
     this.mesh = mesh;
     this.fitMeshToUnitSphere(geometry);
   }
 
   /** Swap the mesh geometry in place, keeping the compiled galaxy material. */
-  private applyGeometry(geometry: THREE.BufferGeometry): void {
+  private applyGeometry(set: OrbGeometrySet): void {
     if (!this.mesh) {
       return;
     }
-    this.mesh.geometry = geometry;
-    this.fitMeshToUnitSphere(geometry);
+    this.mesh.geometry = set.orb;
+
+    // The glasses live in the same local space as the orb mesh, so parenting
+    // them to the model group makes them inherit the normalisation for free.
+    if (set.glasses && !this.glasses) {
+      this.glasses = set.glasses;
+      this.glasses.visible = false;
+      // Beige, matching the agent-workspace treatment of this variant.
+      const material = new THREE.MeshStandardMaterial({
+        color: GLASSES_COLOUR,
+        roughness: 0.3,
+        metalness: 0,
+      });
+      // The accessory arrives without bounding volumes, which throws inside
+      // three's frustum check. It is always on screen anyway, so culling it is
+      // pointless — compute the sphere and opt out.
+      this.glasses.traverse((child) => {
+        child.frustumCulled = false;
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.material = material;
+          if (!mesh.geometry.boundingSphere) {
+            mesh.geometry.computeBoundingSphere();
+          }
+        }
+      });
+      this.modelGroup.add(this.glasses);
+    }
+
+    this.fitMeshToUnitSphere(set.orb);
   }
 
   /**
@@ -239,8 +320,9 @@ class Stage {
     const centre = bounds?.center ?? new THREE.Vector3();
     const scale = 1 / radius;
 
-    this.mesh.scale.setScalar(scale);
-    this.mesh.position.set(
+    // Applied to the model group so the glasses inherit the same transform.
+    this.modelGroup.scale.setScalar(scale);
+    this.modelGroup.position.set(
       -centre.x * scale,
       -centre.y * scale,
       -centre.z * scale,
@@ -265,43 +347,53 @@ class Stage {
     const target = new THREE.WebGLRenderTarget(SAMPLE, SAMPLE);
     const pixels = new Uint8Array(SAMPLE * SAMPLE * 4);
     const previousTarget = this.renderer.getRenderTarget();
+    const wasVisible = this.glasses?.visible ?? false;
+
+    /** Measure the silhouette radius as a fraction of the half-frame. */
+    const measure = (scale: number, rotX: number, rotY: number): number => {
+      this.group.rotation.set(rotX, rotY, 0);
+      this.group.scale.setScalar(scale);
+      this.group.updateMatrixWorld(true);
+      if (this.mesh) {
+        (this.uniforms.uInvModel.value as THREE.Matrix4)
+          .copy(this.mesh.matrixWorld)
+          .invert();
+      }
+
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.readRenderTargetPixels(
+        target,
+        0,
+        0,
+        SAMPLE,
+        SAMPLE,
+        pixels,
+      );
+
+      const centre = SAMPLE / 2;
+      let maxRadius = 0;
+      for (let y = 0; y < SAMPLE; y++) {
+        for (let x = 0; x < SAMPLE; x++) {
+          if (pixels[(y * SAMPLE + x) * 4 + 3] <= 24) {
+            continue;
+          }
+          maxRadius = Math.max(
+            maxRadius,
+            Math.hypot(x + 0.5 - centre, y + 0.5 - centre),
+          );
+        }
+      }
+      return maxRadius / centre;
+    };
 
     try {
-      // Two passes: measure, correct, then confirm the correction landed.
+      // Bare orb, head-on. Two passes: measure, correct, confirm.
+      if (this.glasses) {
+        this.glasses.visible = false;
+      }
       for (let pass = 0; pass < 2; pass++) {
-        this.group.scale.setScalar(this.fitScale);
-        this.mesh?.updateMatrixWorld();
-        if (this.mesh) {
-          (this.uniforms.uInvModel.value as THREE.Matrix4)
-            .copy(this.mesh.matrixWorld)
-            .invert();
-        }
-
-        this.renderer.setRenderTarget(target);
-        this.renderer.render(this.scene, this.camera);
-        this.renderer.readRenderTargetPixels(
-          target,
-          0,
-          0,
-          SAMPLE,
-          SAMPLE,
-          pixels,
-        );
-
-        const centre = SAMPLE / 2;
-        let maxRadius = 0;
-        for (let y = 0; y < SAMPLE; y++) {
-          for (let x = 0; x < SAMPLE; x++) {
-            if (pixels[(y * SAMPLE + x) * 4 + 3] <= 24) {
-              continue;
-            }
-            const dx = x + 0.5 - centre;
-            const dy = y + 0.5 - centre;
-            maxRadius = Math.max(maxRadius, Math.hypot(dx, dy));
-          }
-        }
-
-        const normalised = maxRadius / centre;
+        const normalised = measure(this.fitScale, 0, 0);
         if (normalised < 0.01) {
           break;
         }
@@ -309,23 +401,97 @@ class Stage {
         // stays inscribed rather than clipping against the frame.
         this.fitScale *= 0.96 / normalised;
       }
+
+      // With glasses, measured at the extremes of the cursor rotation so the
+      // accessory never clips as the orb turns to follow the pointer.
+      if (this.glasses) {
+        this.glasses.visible = true;
+        this.glassesFitScale = this.fitScale;
+        const MAX_ROT = 0.35;
+        for (let pass = 0; pass < 2; pass++) {
+          let worst = 0;
+          for (const [rx, ry] of [
+            [0, 0],
+            [MAX_ROT, MAX_ROT],
+            [-MAX_ROT, -MAX_ROT],
+            [MAX_ROT, -MAX_ROT],
+            [-MAX_ROT, MAX_ROT],
+          ]) {
+            worst = Math.max(worst, measure(this.glassesFitScale, rx, ry));
+          }
+          if (worst < 0.01) {
+            break;
+          }
+          this.glassesFitScale *= 0.96 / worst;
+        }
+      }
     } catch (error: unknown) {
       console.error("[deins] galaxy orb auto-fit failed", error);
     } finally {
+      if (this.glasses) {
+        this.glasses.visible = wasVisible;
+      }
+      this.group.rotation.set(0, 0, 0);
       this.renderer.setRenderTarget(previousTarget);
       target.dispose();
       this.currentPixels = 0;
     }
   }
 
-  register(canvas: HTMLCanvasElement, color: string): OrbHandle {
+  register(
+    canvas: HTMLCanvasElement,
+    color: string,
+    options: OrbOptions,
+  ): OrbHandle {
     const instance: OrbInstance = {
       canvas,
       ctx: canvas.getContext("2d"),
       color: new THREE.Color(1, 1, 1),
       pixels: 0,
+      glasses: options.glasses ?? false,
+      interactive: options.interactive ?? false,
+      target: { x: 0, y: 0 },
+      rot: { x: 0, y: 0 },
+      hovered: false,
+      springScale: 1,
+      detach: () => {},
     };
     setRawHex(instance.color, color);
+
+    if (instance.interactive) {
+      // Cursor tracking, verbatim from the agent-workspace dashboard orb: the
+      // target is the pointer position relative to the orb's centre,
+      // normalised against half the window so the orb "looks" toward the
+      // pointer wherever it is on screen.
+      const clamp = (value: number) => Math.max(-1, Math.min(1, value));
+      const onMove = (event: PointerEvent) => {
+        const rect = canvas.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        instance.target.x = clamp(
+          (event.clientX - cx) / (window.innerWidth / 2),
+        );
+        instance.target.y = clamp(
+          (event.clientY - cy) / (window.innerHeight / 2),
+        );
+      };
+      const onEnter = () => {
+        instance.hovered = true;
+      };
+      const onLeave = () => {
+        instance.hovered = false;
+      };
+
+      window.addEventListener("pointermove", onMove);
+      canvas.addEventListener("pointerenter", onEnter);
+      canvas.addEventListener("pointerleave", onLeave);
+      instance.detach = () => {
+        window.removeEventListener("pointermove", onMove);
+        canvas.removeEventListener("pointerenter", onEnter);
+        canvas.removeEventListener("pointerleave", onLeave);
+      };
+    }
+
     this.instances.add(instance);
 
     return {
@@ -336,6 +502,7 @@ class Stage {
       // shader and the PMREM environment, and previously left remounted orbs
       // attached to a stage whose render loop had already been cancelled.
       dispose: () => {
+        instance.detach();
         this.instances.delete(instance);
       },
     };
@@ -363,11 +530,19 @@ class Stage {
 
     const targetScale = 1 + this.smoothedOutput * 0.31 * 0.12;
     this.smoothedScale += (targetScale - this.smoothedScale) * 0.14;
-    this.group.scale.setScalar(this.smoothedScale * this.fitScale);
-    this.mesh.updateMatrixWorld();
-    (this.uniforms.uInvModel.value as THREE.Matrix4)
-      .copy(this.mesh.matrixWorld)
-      .invert();
+
+    // Advance each instance's own cursor spring. Values are taken from the
+    // agent-workspace dashboard orb: 0.06 rotation lerp, 0.35 rotation range,
+    // 0.95 hover scale on a 0.14 spring.
+    for (const instance of this.instances) {
+      if (!instance.interactive) {
+        continue;
+      }
+      instance.rot.x += (instance.target.y * 0.35 - instance.rot.x) * 0.06;
+      instance.rot.y += (instance.target.x * 0.35 - instance.rot.y) * 0.06;
+      const hoverScale = instance.hovered ? 0.95 : 1;
+      instance.springScale += (hoverScale - instance.springScale) * 0.14;
+    }
 
     // Sorting by size keeps `setSize` reallocations to one per distinct size.
     const ordered = [...this.instances].sort((a, b) => a.pixels - b.pixels);
@@ -405,6 +580,25 @@ class Stage {
     }
 
     (this.uniforms.colorTint.value as THREE.Color).copy(instance.color);
+
+    // Per-instance state is applied just before this orb's pass, since every
+    // instance shares one scene.
+    if (this.glasses) {
+      this.glasses.visible = instance.glasses;
+    }
+    this.group.rotation.set(instance.rot.x, instance.rot.y, 0);
+    this.group.scale.setScalar(
+      this.smoothedScale *
+        (instance.glasses ? this.glassesFitScale : this.fitScale) *
+        instance.springScale,
+    );
+    this.group.updateMatrixWorld(true);
+    if (this.mesh) {
+      (this.uniforms.uInvModel.value as THREE.Matrix4)
+        .copy(this.mesh.matrixWorld)
+        .invert();
+    }
+
     this.renderer.render(this.scene, this.camera);
 
     ctx.clearRect(0, 0, pixels, pixels);
@@ -416,9 +610,10 @@ class Stage {
 export function registerOrb(
   canvas: HTMLCanvasElement,
   color: string,
+  options: OrbOptions = {},
 ): OrbHandle {
   stage ??= new Stage();
-  const handle = stage.register(canvas, color);
+  const handle = stage.register(canvas, color, options);
   if (import.meta.env.DEV) {
     (window as unknown as Record<string, unknown>).__deinsOrbStage = stage;
   }
