@@ -5,6 +5,7 @@ import {
   loadBrainGraph,
 } from "@/features/brain/lib/buildBrainGraph";
 import { getCortexPath, setCortexPath } from "@/features/brain/lib/cortexPath";
+import { subscribeRelayBrain } from "@/features/brain/lib/subscribeRelayBrain";
 import {
   onCortexChanged,
   startCortexWatch,
@@ -36,15 +37,25 @@ export function BrainScreen() {
       );
   }, []);
 
-  // Live-watch the local vault: load once, then reload on any on-disk change
-  // (debounced in Rust). The relay half stays live via its own subscription.
+  // Live: load once, then reload on change from BOTH sources — the local vault
+  // (Rust filesystem watch) and the relay (live subscription). A shared debounce
+  // collapses bursts (and the two sources firing together) into one reload.
   useEffect(() => {
     const vaultPath = getCortexPath();
     load(vaultPath);
     void startCortexWatch(vaultPath).catch(() => {});
-    const unlisten = onCortexChanged(() => load(vaultPath));
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleReload = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => load(vaultPath), 300);
+    };
+    const unlistenFs = onCortexChanged(scheduleReload);
+    const unsubRelay = subscribeRelayBrain(scheduleReload);
     return () => {
-      void unlisten.then((off) => off());
+      if (timer) clearTimeout(timer);
+      void unlistenFs.then((off) => off()).catch(() => {});
+      void unsubRelay.then((off) => off()).catch(() => {});
     };
   }, [load]);
 
