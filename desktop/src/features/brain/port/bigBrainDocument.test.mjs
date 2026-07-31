@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   BIG_BRAIN_MONACO_OPTIONS,
   BigBrainDocument,
+  getBigBrainMonacoTheme,
   openBigBrainEditorFromPreview,
   parseBigBrainDocument,
   serializeBigBrainDocument,
@@ -91,6 +92,38 @@ test("frontmatter property edits retain typed values, body, and wiki links", () 
     serializeBigBrainDocument(reparsed.properties, reparsed.body),
     updated,
   );
+});
+
+test("property editing preserves hidden signature fields when serializing the document", () => {
+  const content = `---
+title: Alpha
+created_by_name: Luc
+last_change_actor_type: agent
+priority: 3
+---
+# Alpha
+`;
+  const { properties } = parseBigBrainDocument(content);
+  const visibleProperties = properties
+    .filter(
+      (property) =>
+        property.key !== "created_by_name" &&
+        property.key !== "last_change_actor_type",
+    )
+    .map((property) =>
+      property.key === "priority" ? { ...property, value: 5 } : property,
+    );
+
+  const updated = updateBigBrainProperties(content, visibleProperties);
+
+  assert.match(updated, /created_by_name: Luc/);
+  assert.match(updated, /last_change_actor_type: agent/);
+  assert.match(updated, /priority: 5/);
+});
+
+test("Monaco uses the matching Buzz light or dark editor theme", () => {
+  assert.equal(getBigBrainMonacoTheme(false), "vs");
+  assert.equal(getBigBrainMonacoTheme(true), "vs-dark");
 });
 
 test("opening an editor from the graph records preview before editor navigation", () => {

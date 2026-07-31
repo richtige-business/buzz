@@ -257,8 +257,24 @@ export function updateBigBrainProperties(
   content: string,
   properties: readonly BigBrainProperty[],
 ): string {
-  const { body } = parseBigBrainDocument(content);
-  return serializeBigBrainDocument(properties, body);
+  const { properties: existingProperties, body } =
+    parseBigBrainDocument(content);
+  const containsSignatureProperties = properties.some((property) =>
+    REDUNDANT_SIGNATURE_PROPERTIES.has(property.key),
+  );
+  if (containsSignatureProperties) {
+    return serializeBigBrainDocument(properties, body);
+  }
+
+  let visibleIndex = 0;
+  const mergedProperties = existingProperties.flatMap((property) => {
+    if (REDUNDANT_SIGNATURE_PROPERTIES.has(property.key)) return [property];
+    const updated = properties[visibleIndex];
+    visibleIndex += 1;
+    return updated ? [updated] : [];
+  });
+  mergedProperties.push(...properties.slice(visibleIndex));
+  return serializeBigBrainDocument(mergedProperties, body);
 }
 
 export function updateBigBrainBody(content: string, body: string): string {
@@ -610,6 +626,30 @@ export const BIG_BRAIN_MONACO_OPTIONS = {
   padding: { top: 16, bottom: 16 },
 } as const;
 
+/** Monaco's built-in variants matching Buzz's current light or dark surface. */
+export function getBigBrainMonacoTheme(isDark: boolean): "vs" | "vs-dark" {
+  return isDark ? "vs-dark" : "vs";
+}
+
+function useBigBrainMonacoTheme(): "vs" | "vs-dark" {
+  const [isDark, setIsDark] = useState(
+    () =>
+      typeof document !== "undefined" &&
+      document.documentElement.classList.contains("dark"),
+  );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => setIsDark(root.classList.contains("dark"));
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    sync();
+    return () => observer.disconnect();
+  }, []);
+
+  return getBigBrainMonacoTheme(isDark);
+}
+
 export type BigBrainDocumentProps = {
   file: BigBrainFile;
   mode: BigBrainDocumentMode;
@@ -639,6 +679,7 @@ export function BigBrainDocument({
   onOverwrite,
 }: BigBrainDocumentProps) {
   const [editorBodyHeight, setEditorBodyHeight] = useState(480);
+  const monacoTheme = useBigBrainMonacoTheme();
   const editable = isEditableBigBrainFile(file);
   useEffect(() => {
     if (!editable && mode === "edit") onModeChange("read");
@@ -780,7 +821,7 @@ export function BigBrainDocument({
             <div className="mt-5 overflow-hidden rounded-lg border border-input/40 bg-card/20">
               <MonacoEditor
                 language="markdown"
-                theme="light"
+                theme={monacoTheme}
                 height={editorBodyHeight}
                 value={parsed.body}
                 onChange={(value) =>
