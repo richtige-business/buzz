@@ -148,3 +148,44 @@ Passed.
 No blocking concerns for Task 1. The route and visible UI still consume the
 legacy implementation until later exact-port tasks connect this corpus; that is
 explicitly outside Task 1.
+
+## Review remediation
+
+The follow-up review identified two projection correctness gaps. Both were
+reproduced with focused tests before the production code changed and are fixed
+in this follow-up.
+
+- Sub-Brain node IDs and `brain://` paths now include the owning vault ID.
+  Identical folder paths in independent vaults therefore retain separate hub
+  nodes, parent-map edges, document ownership edges, and wiki-link targets.
+- Root-level `index.md`, `log.md`, `AGENT_START.md`, `BRAIN_PROTOCOL.md`, and
+  legacy `*-protocol.md` files now follow the original `wiki.ts` metadata
+  folding rule. They are excluded from visible document nodes and wiki links
+  resolve to their owning vault hub.
+
+### Regression coverage
+
+`bigBrainProjection.test.mjs` now proves:
+
+- two vaults with the same `cortex/team-brain` path produce separate Sub-Brain
+  IDs and distinct parent and wiki-link edges;
+- root metadata documents do not become standalone graph nodes and their links
+  point at `brain:vault:<vault-id>`.
+
+### Verification after remediation
+
+```sh
+cd desktop
+node --import ./test-loader.mjs --experimental-strip-types --test \
+  src/features/brain/port/bigBrainProjection.test.mjs \
+  src/features/brain/lib/cortexSources.test.mjs
+```
+
+Passed: 7 tests, 0 failures.
+
+```sh
+pnpm typecheck && pnpm check && pnpm build
+```
+
+Passed. `pnpm check` emitted only the repository's pre-existing warnings in
+the legacy facet engine and agent test files; the production build completed.

@@ -125,6 +125,10 @@ const NON_BRAIN_SUBTREES = new Set([
   "archive",
 ]);
 const BRAIN_META_FILES = new Set(["index.md", "log.md", "agent_start.md"]);
+const ROOT_BRAIN_META_FILES = new Set([
+  ...BRAIN_META_FILES,
+  "brain_protocol.md",
+]);
 
 function normalisePath(path: string): string {
   return path.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
@@ -156,8 +160,12 @@ function vaultNodeId(vaultId: CortexModuleId): string {
   return `brain:vault:${vaultId}`;
 }
 
-function subBrainNodeId(path: string): string {
-  return `subbrain:${normalisePath(path)}`;
+function subBrainNodeId(vaultId: CortexModuleId, path: string): string {
+  return `subbrain:${vaultId}:${normalisePath(path)}`;
+}
+
+function subBrainNodePath(vaultId: CortexModuleId, path: string): string {
+  return `brain://${vaultId}/${normalisePath(path)}`;
 }
 
 function cleanTarget(target: string): string {
@@ -406,12 +414,19 @@ export function projectCortexModules(
     }
     return undefined;
   };
-  const isBrainMetaFile = (file: BigBrainFile): boolean => {
+  const isRootBrainMetaFile = (file: BigBrainFile): boolean => {
+    if (folderPath(file.path)) return false;
+    const name = file.name.toLowerCase();
+    return ROOT_BRAIN_META_FILES.has(name) || name.endsWith("-protocol.md");
+  };
+  const isSubBrainMetaFile = (file: BigBrainFile): boolean => {
     const owner = ownerSubBrain(file);
     if (!owner || folderPath(file.path) !== owner.path) return false;
     const name = file.name.toLowerCase();
     return BRAIN_META_FILES.has(name) || name.endsWith("-brain.md");
   };
+  const isBrainMetaFile = (file: BigBrainFile): boolean =>
+    isRootBrainMetaFile(file) || isSubBrainMetaFile(file);
   const visibleFiles = files.filter(
     (file) => !isBrainMetaFile(file) && !isInNonBrainSubtree(file.path),
   );
@@ -444,10 +459,10 @@ export function projectCortexModules(
   }
   for (const folder of subBrainFolders) {
     const moduleId = folder.moduleIds[0] ?? null;
-    nodes.set(subBrainNodeId(folder.path), {
-      id: subBrainNodeId(folder.path),
+    nodes.set(subBrainNodeId(folder.vaultId, folder.path), {
+      id: subBrainNodeId(folder.vaultId, folder.path),
       title: prettySubBrainTitle(folder.path),
-      path: `brain://${folder.path}`,
+      path: subBrainNodePath(folder.vaultId, folder.path),
       weight: 1,
       vaultId: folder.vaultId,
       moduleId,
@@ -529,7 +544,7 @@ export function projectCortexModules(
         const owner = ownerSubBrain(resolved);
         targetId = isBrainMetaFile(resolved)
           ? owner
-            ? subBrainNodeId(owner.path)
+            ? subBrainNodeId(owner.vaultId, owner.path)
             : vaultNodeId(resolved.vaultId)
           : resolved.id;
       } else {
@@ -580,19 +595,19 @@ export function projectCortexModules(
       .map((path) => subBrainFolderById.get(folderId(folder.vaultId, path)))
       .find((candidate) => candidate !== undefined);
     const source = parent
-      ? subBrainNodeId(parent.path)
+      ? subBrainNodeId(parent.vaultId, parent.path)
       : vaultNodeId(folder.vaultId);
     pushEdge({
-      id: `brain-map:${source}->${subBrainNodeId(folder.path)}`,
+      id: `brain-map:${source}->${subBrainNodeId(folder.vaultId, folder.path)}`,
       source,
-      target: subBrainNodeId(folder.path),
+      target: subBrainNodeId(folder.vaultId, folder.path),
       kind: "brain-map",
     });
   }
   for (const file of visibleFiles) {
     const owner = ownerSubBrain(file);
     const source = owner
-      ? subBrainNodeId(owner.path)
+      ? subBrainNodeId(owner.vaultId, owner.path)
       : vaultNodeId(file.vaultId);
     pushEdge({
       id: `brain-anchor:${source}->${file.id}`,

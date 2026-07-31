@@ -70,6 +70,96 @@ test("promotes anchored folders, resolves wiki links, and returns complete folde
   assert.deepEqual(new Set(teamScope?.nodeIds), new Set([alphaId, betaId]));
 });
 
+test("keeps same-path Sub-Brains distinct across independent vaults", () => {
+  const corpus = projectCortexModules([
+    module("vault-a", null, [
+      note("cortex/index.md", "# Cortex"),
+      note("cortex/team-brain/team-brain.md", "# Team Brain"),
+      note("cortex/team-brain/note.md", "# Note\n\n[[team-brain]]"),
+    ]),
+    module("vault-b", null, [
+      note("cortex/index.md", "# Cortex"),
+      note("cortex/team-brain/team-brain.md", "# Team Brain"),
+      note("cortex/team-brain/note.md", "# Note\n\n[[team-brain]]"),
+    ]),
+  ]);
+
+  const vaultATeamId = "subbrain:vault-a:cortex/team-brain";
+  const vaultBTeamId = "subbrain:vault-b:cortex/team-brain";
+  assert.notEqual(vaultATeamId, vaultBTeamId);
+  assert.ok(corpus.nodes.some((node) => node.id === vaultATeamId));
+  assert.ok(corpus.nodes.some((node) => node.id === vaultBTeamId));
+  assert.ok(
+    corpus.edges.some(
+      (edge) =>
+        edge.source === "subbrain:vault-a:cortex" &&
+        edge.target === vaultATeamId,
+    ),
+  );
+  assert.ok(
+    corpus.edges.some(
+      (edge) =>
+        edge.source === "subbrain:vault-b:cortex" &&
+        edge.target === vaultBTeamId,
+    ),
+  );
+  assert.ok(
+    corpus.edges.some(
+      (edge) =>
+        edge.source === "file:vault-a:cortex/team-brain/note.md" &&
+        edge.target === vaultATeamId,
+    ),
+  );
+  assert.ok(
+    corpus.edges.some(
+      (edge) =>
+        edge.source === "file:vault-b:cortex/team-brain/note.md" &&
+        edge.target === vaultBTeamId,
+    ),
+  );
+});
+
+test("folds root Big Brain metadata into its vault hub", () => {
+  const corpus = projectCortexModules([
+    module("personal", null, [
+      note("index.md", "# Index"),
+      note("log.md", "# Log"),
+      note("AGENT_START.md", "# Start"),
+      note("BRAIN_PROTOCOL.md", "# Protocol"),
+      note("personal-protocol.md", "# Legacy protocol"),
+      note(
+        "note.md",
+        "# Note\n\n[[index]] [[log]] [[AGENT_START]] [[BRAIN_PROTOCOL]] [[personal-protocol]]",
+      ),
+    ]),
+  ]);
+
+  const rootMetaIds = [
+    "file:personal:index.md",
+    "file:personal:log.md",
+    "file:personal:AGENT_START.md",
+    "file:personal:BRAIN_PROTOCOL.md",
+    "file:personal:personal-protocol.md",
+  ];
+  for (const id of rootMetaIds) {
+    assert.ok(!corpus.nodes.some((node) => node.id === id));
+  }
+  assert.ok(
+    corpus.edges.some(
+      (edge) =>
+        edge.source === "file:personal:note.md" &&
+        edge.target === "brain:vault:personal",
+    ),
+  );
+  assert.ok(
+    !corpus.edges.some(
+      (edge) =>
+        edge.source === "file:personal:note.md" &&
+        rootMetaIds.includes(edge.target),
+    ),
+  );
+});
+
 test("projects every live Cortex runtime snapshot", async () => {
   let publish = () => {};
   const runtime = {
