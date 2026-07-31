@@ -289,7 +289,10 @@ filename only after its contents and checksum have been recorded in
 
 - [ ] **Step 3: Generate both Cortex inventories and the comparison**
 
-Run the Task 1 inventory CLI on:
+Run the Task 1 inventory CLI twice for Big Brain: one complete preservation
+inventory and one Knowledge Cortex inventory with `--exclude-prefix=code`. Run
+the Agent Workspace inventory without that exclusion because it has no physical
+top-level `code/` subtree. Compare only the two Knowledge Cortex inventories:
 
 ```text
 /Users/lucrobuste/agent-workspace/cortex
@@ -297,7 +300,9 @@ Run the Task 1 inventory CLI on:
 ```
 
 Then run the comparison CLI with Big Brain as primary and Agent Workspace as
-secondary. Store only secret-safe metadata in the Buzz documentation tree.
+secondary. The complete Big Brain inventory gates preservation of physical code;
+the Knowledge comparison gates Cortex consolidation. Store only secret-safe
+metadata in the Buzz documentation tree.
 
 - [ ] **Step 4: Inventory repository roots**
 
@@ -335,11 +340,13 @@ Create `/Users/lucrobuste/Deins/.staging` only after confirming neither
 `/Users/lucrobuste/Deins/cortex` nor `/Users/lucrobuste/Deins/runtime` exists.
 If any target exists, stop and inventory it instead of overwriting it.
 
-- [ ] **Step 2: Copy the Big Brain baseline byte-for-byte**
+- [ ] **Step 2: Copy the Big Brain Knowledge baseline byte-for-byte**
 
 Copy `/Users/lucrobuste/Desktop/big-brain/cortex/` to the staging Cortex with
 archive semantics that preserve modes, timestamps, extended attributes, and
-symlinks. Do not use `--delete`.
+symlinks, while excluding only the physical top-level `code/` subtree. Do not
+use `--delete`. The complete preservation inventory from Task 2 continues to
+cover that subtree until Task 5 transfers and verifies it under `~/Code`.
 
 - [ ] **Step 3: Add every Agent Workspace-only path**
 

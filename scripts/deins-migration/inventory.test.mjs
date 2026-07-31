@@ -26,3 +26,19 @@ test("inventories hidden files, modes, empty files, and symlinks without content
   assert.equal(entries.find((entry) => entry.path === "link").type, "symlink");
   assert.equal(entries.find((entry) => entry.path === "nested/run.sh").mode, 0o755);
 });
+
+test("can exclude a physical subtree from a knowledge inventory", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "deins-knowledge-inventory-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, "code", "repo"), { recursive: true });
+  await writeFile(path.join(root, "code", "repo", "secret.env"), "preserved elsewhere");
+  await mkdir(path.join(root, "brains"));
+  await writeFile(path.join(root, "brains", "index.md"), "# Brains\n");
+
+  const entries = await inventoryTree(root, { excludePrefixes: ["code"] });
+
+  assert.deepEqual(
+    entries.map((entry) => entry.path),
+    ["brains", "brains/index.md"],
+  );
+});
