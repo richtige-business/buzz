@@ -1,8 +1,8 @@
 /**
- * The Brain view data pipeline: local Cortex → faceted graph → laid-out graph.
+ * The Brain view data pipeline: composed Cortex → faceted graph → laid-out graph.
  *
- * Dual-source (local + relay) is the target; this is the local half. The relay
- * half merges additional nodes here later without changing the render layer.
+ * Source adapters preserve the legacy local + relay loading path while the graph
+ * itself derives only from the supplied Cortex corpus.
  */
 
 import {
@@ -22,18 +22,25 @@ export interface BrainGraph {
   layout: LayoutResult;
 }
 
+/** Derive the laid-out graph from an already composed Cortex corpus. */
+export function buildBrainGraph(corpus: readonly CortexFile[]): BrainGraph {
+  const graph = derive(cortexToFacetNodes(corpus));
+  return { graph, layout: layout(graph) };
+}
+
 /**
- * Dual-source load: read the local vault at `path` AND brain notes from the relay,
- * merge them (local wins), then derive the laid-out facet graph. The relay half is
- * best-effort — a relay error falls back to local-only so the view works offline.
+ * Derive a graph from a composed corpus, or load the legacy local and relay
+ * sources through their adapter. The relay half is best-effort, so a relay error
+ * falls back to local-only and the view works offline.
  */
 export async function loadBrainGraph(
-  path: string = getCortexPath(),
+  corpusOrPath: readonly CortexFile[] | string = getCortexPath(),
 ): Promise<BrainGraph> {
+  if (typeof corpusOrPath !== "string") return buildBrainGraph(corpusOrPath);
+
   const [local, relay] = await Promise.all([
-    readCortex(path),
+    readCortex(corpusOrPath),
     readRelayBrain().catch(() => [] as CortexFile[]),
   ]);
-  const graph = derive(cortexToFacetNodes(mergeCortexFiles(local, relay)));
-  return { graph, layout: layout(graph) };
+  return buildBrainGraph(mergeCortexFiles(local, relay));
 }

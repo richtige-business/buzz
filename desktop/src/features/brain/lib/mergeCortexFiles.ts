@@ -1,5 +1,7 @@
 import type { CortexFile } from "@/features/brain/engine";
 
+import { composeCortex } from "./cortexComposition.ts";
+
 /**
  * Merge the two Brain sources into one file set. Local disk is authoritative:
  * on a duplicate path the local file wins, and repeated paths are de-duplicated
@@ -10,9 +12,25 @@ export function mergeCortexFiles(
   local: readonly CortexFile[],
   relay: readonly CortexFile[],
 ): CortexFile[] {
-  const byPath = new Map<string, CortexFile>();
-  for (const file of [...local, ...relay]) {
-    if (!byPath.has(file.path)) byPath.set(file.path, file);
-  }
-  return [...byPath.values()];
+  return composeCortex(
+    [
+      {
+        id: "legacy-local-cortex",
+        title: "Local Cortex",
+        parentId: null,
+        source: "local",
+        visibility: "private",
+        files: [...local],
+      },
+      {
+        id: "legacy-relay-cortex",
+        title: "Relay Cortex",
+        parentId: null,
+        source: "relay",
+        visibility: "shared",
+        files: [...relay],
+      },
+    ],
+    ["legacy-local-cortex", "legacy-relay-cortex"],
+  );
 }
