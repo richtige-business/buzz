@@ -4,7 +4,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { BrainGraph3D, projectBrainGraph3D } from "./BrainGraph3D.tsx";
+import { BrainGraph3D, createBrainSceneData } from "./BrainGraph3D.tsx";
 
 const data = {
   graph: {
@@ -46,16 +46,17 @@ const data = {
   },
 };
 
-test("projectBrainGraph3D adds deterministic depth and responds to orbit", () => {
-  const front = projectBrainGraph3D(data, 0, 0);
-  const orbited = projectBrainGraph3D(data, 0.8, 0.2);
-
-  assert.equal(front.length, 2);
-  assert.notEqual(front[0].z, front[1].z);
-  assert.notEqual(front[0].x, orbited[0].x);
+test("createBrainSceneData preserves the Cortex graph for the 3D renderer", () => {
+  assert.deepEqual(createBrainSceneData(data), {
+    nodes: [
+      { id: "alpha", title: "Alpha", color: "#6366f1", weight: 6.4 },
+      { id: "beta", title: "Beta", color: "#06b6d4", weight: 6.4 },
+    ],
+    edges: [{ source: "alpha", target: "beta" }],
+  });
 });
 
-test("BrainGraph3D renders interactive projected nodes and dendrites", () => {
+test("BrainGraph3D exposes a WebGL loading surface with orbit and zoom guidance", () => {
   const html = renderToStaticMarkup(
     React.createElement(BrainGraph3D, {
       data,
@@ -64,7 +65,12 @@ test("BrainGraph3D renders interactive projected nodes and dendrites", () => {
     }),
   );
 
-  assert.match(html, /aria-label="Open Alpha"/);
-  assert.match(html, /data-selected="true"/);
-  assert.match(html, /topic: shared/);
+  assert.match(html, /aria-label="Interactive 3D Cortex brain"/);
+  assert.match(html, /data-brain-webgl-mount="true"/);
+  assert.match(html, /role="status"/);
+  assert.match(html, /Loading 3D brain/);
+  assert.match(html, /drag to rotate/);
+  assert.match(html, /scroll to zoom/);
+  assert.doesNotMatch(html, /<svg/);
+  assert.doesNotMatch(html, /Orbit brain left/);
 });
