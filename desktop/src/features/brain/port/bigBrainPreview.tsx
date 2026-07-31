@@ -22,6 +22,25 @@ const REDUNDANT_SIGNATURE_PROPERTIES = new Set([
 const BRAIN_META_FILES = new Set(["index.md", "log.md", "agent_start.md"]);
 const WIKI_LINK_MD_PATTERN = /\[\[([^\]|#]+)(?:#[^\]|]*)?((?:\|[^\]]*)?)\]\]/g;
 
+/**
+ * Source-faithful Markdown hierarchy expressed through Buzz's semantic theme
+ * tokens. This deliberately avoids Tailwind Typography: Buzz does not load
+ * that plugin, so `prose` would leave the Big Brain preview unstyled.
+ */
+export const BIG_BRAIN_MARKDOWN_CLASS = [
+  "big-brain-markdown min-w-0 text-sm leading-7 text-foreground",
+  "[&_h1]:mb-2 [&_h1]:mt-6 [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:tracking-tight",
+  "[&_h2]:mb-2 [&_h2]:mt-6 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:tracking-tight",
+  "[&_h3]:mb-2 [&_h3]:mt-5 [&_h3]:text-lg [&_h3]:font-bold [&_h3]:tracking-tight",
+  "[&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6",
+  "[&_li]:my-1 [&_strong]:font-semibold",
+  "[&_code]:rounded [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-sm",
+  "[&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-4 [&_pre_code]:bg-transparent [&_pre_code]:p-0",
+  "[&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2",
+  "[&_blockquote]:my-3 [&_blockquote]:border-l-[0.1875rem] [&_blockquote]:border-border [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground",
+  "[&_table]:my-4 [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-border [&_th]:bg-muted/50 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_td]:border [&_td]:border-border [&_td]:px-3 [&_td]:py-2",
+].join(" ");
+
 export type BigBrainPreviewProperty = {
   key: string;
   value: string;
@@ -185,6 +204,18 @@ function homeFileIdForNode(
   );
 }
 
+function brainFileNameForWiki(vaultName: string): string {
+  const slug = vaultName
+    .toLocaleLowerCase()
+    .replace(/\.md$/i, "")
+    .replace(/[/:\\?%*"<>|]/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `${slug.endsWith("-brain") ? slug : `${slug}-brain`}.md`;
+}
+
+/** Exact buildCentralBrainReadme contract from the original Big Brain app. */
 function centralBrainReadme(
   brains: readonly { title: string; path: string }[],
 ): string {
@@ -198,15 +229,84 @@ This is the global Agent Navigation Contract for the entire Big Brain system. It
 
 ## Purpose
 
-The Big Brain coordinates all loaded Sub-Brains. It is the global map, operating manual, and agent entry point.
+The Big Brain coordinates all loaded Sub-Brains. It is not the place for every detail; it is the global map, operating manual, and agent entry point.
 
-## Loaded Sub-Brains
-${brainLines}
+## Role In The System
+- Owns: global navigation, cross-Brain relationships, shared conventions, and agent startup rules.
+- Does not own: detailed topic knowledge that belongs inside a specific Sub-Brain.
+- Connects: every Sub-Brain node and any cross-Brain relationship worth preserving.
+- Entry point: agents should start here before reading or editing any Sub-Brain.
 
 ## Agent Start Here
 1. Read this Big Brain node.
-2. Choose the owning Sub-Brain.
-3. Follow the Markdown wiki links as the durable knowledge structure.`;
+2. Use the Global Navigation Index to choose the relevant Sub-Brain.
+3. Read the selected Sub-Brain file completely.
+4. Check \`log.md\` when present.
+5. Read listed Core Nodes, Hubs, Sources, and Open Questions.
+6. Only edit after you understand which Brain owns the work.
+
+## Knowledge Layers
+
+- Raw sources are immutable source-of-truth material. Agents may read and cite them, but should not rewrite them.
+- Brain pages are the compiled knowledge layer. Agents may create and update them.
+- Brain files are the anchor and map layer. They define conventions, workflows, navigation, and agent behavior.
+- Hub pages are optional content maps when a Brain becomes large.
+- Logs are chronological memory. They help agents understand recent changes.
+
+## Global Navigation Index
+
+### Big Brain
+- [[Big Brain]] - global entry point, conventions, and cross-Brain navigation.
+
+### Sub-Brains
+${brainLines}
+
+### Cross-Brain Map
+- Add durable cross-Brain relationships here when they become important.
+- A cross-Brain relationship should explain why two Brains inform each other.
+
+## Workflows
+
+### Route A Query
+- Identify which Sub-Brain owns the question.
+- Read that Sub-Brain file, then its hubs and sources.
+- Use cross-Brain links only when the answer genuinely spans multiple Brains.
+
+### Add A Brain
+- Open the folder as a Brain.
+- Confirm its Brain file exists.
+- Fill Purpose, Role In The Big Brain, Navigation Index, Current Map, and Handoff Notes after the first review.
+- Do not create \`_README.md\`, \`README.md\`, or per-folder index files automatically.
+
+### Ingest
+- Ingest sources inside the owning Sub-Brain.
+- Update the owning Brain file if the new source changes the Brain role or navigation map.
+- Add cross-Brain links only when they create durable navigation value.
+
+### Lint
+- Check whether every Sub-Brain has a useful Brain file, optional hubs, and current handoff notes.
+- Find orphan clusters, missing Brain links, stale roles, and unexplained cross-Brain edges.
+
+## Graph Rules
+
+- Markdown wiki links are the real knowledge structure. Tags are secondary grouping hints.
+- A link should be explainable in one sentence.
+- Cross-Brain links are valuable when they expose a real relationship between Sub-Brains.
+- Each Sub-Brain node is the center node of its own cluster.
+- Brain anchor edges in the graph contain every Markdown file in that Sub-Brain; content links still carry semantic meaning.
+- Folder names are organization hints; durable navigation belongs in Brain files, hub pages, and concrete content pages.
+
+## Writing Rules
+- Preserve raw sources.
+- Keep durable claims source-backed or clearly marked as synthesis.
+- Update affected Brain files when structure, role, ownership, or cross-Brain relationships change.
+- Do not invent facts. Add Open Questions when uncertain.
+
+## Agent Handoff Notes
+- Start from the Big Brain node.
+- Then choose the owning Sub-Brain file.
+- Keep handoff notes short, operational, and updated when important context changes.
+`;
 }
 
 export function buildBigBrainPreview(
@@ -246,12 +346,22 @@ export function buildBigBrainPreview(
       .filter(
         (candidate) => directNodeIds.has(candidate.id) && candidate.subBrain,
       )
-      .map((candidate) => ({
-        nodeId: candidate.id,
-        title: candidate.title,
-        path: candidate.path,
-        homeFileId: homeFileIdForNode(corpus, candidate),
-      }));
+      .map((candidate) => {
+        const homeFileId = homeFileIdForNode(corpus, candidate);
+        const homeFile = corpus.files.find((file) => file.id === homeFileId);
+        const vaultName =
+          corpus.files.find((file) => file.vaultId === candidate.vaultId)
+            ?.moduleTitle ?? candidate.title.replace(/\s+Brain$/i, "");
+        const path = (
+          homeFile?.path ?? `${vaultName}/${brainFileNameForWiki(vaultName)}`
+        ).replace(/\.md$/i, "");
+        return {
+          nodeId: candidate.id,
+          title: vaultName,
+          path,
+          homeFileId,
+        };
+      });
     return {
       kind: "brain-map",
       id: node.id,
@@ -314,7 +424,9 @@ function PanelShell({
           <X className="size-4" />
         </button>
       </div>
-      <div className="prose prose-sm min-h-0 flex-1 overflow-auto px-4 py-3 text-foreground prose-headings:text-foreground prose-p:text-foreground prose-strong:text-foreground">
+      <div
+        className={`min-h-0 flex-1 overflow-auto px-4 py-3 ${BIG_BRAIN_MARKDOWN_CLASS}`}
+      >
         {children}
       </div>
       <div className="flex justify-end gap-2 border-t border-border p-3">

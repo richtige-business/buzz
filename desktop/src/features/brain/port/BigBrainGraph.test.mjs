@@ -5,6 +5,7 @@ import {
   buildBigBrainPreview,
   buildBigBrainFlowEdges,
   buildBigBrainFlowNodes,
+  BIG_BRAIN_MARKDOWN_CLASS,
   getBigBrainNodeScopeId,
   resolveBigBrainFocus,
   resolveGraphWikiLink,
@@ -391,13 +392,73 @@ test("Big Brain and Sub-Brain nodes resolve to their original panel equivalents"
   assert.equal(subBrain?.homeFileId, agentFileId);
 });
 
-test("search matches titles, paths, and content for preview selection", () => {
-  assert.deepEqual(
-    searchBigBrainCorpus(corpus(), "keeper").map((result) => result.id),
-    [agentFileId],
+test("Big Brain map keeps the complete original navigation contract and home-file link semantics", () => {
+  const value = corpus();
+  value.files.unshift({
+    id: `file:${vaultId}:personal-cortex-brain.md`,
+    name: "personal-cortex-brain.md",
+    path: "personal-cortex-brain.md",
+    content: "# Personal Cortex Brain",
+    body: "# Personal Cortex Brain",
+    frontmatter: {},
+    wikiLinks: [],
+    moduleId: vaultId,
+    moduleTitle: "Personal Cortex",
+    vaultId,
+    folderId: null,
+    source: "local",
+    visibility: "private",
+  });
+  const map = buildBigBrainPreview(value, BIG_BRAIN_ROOT_NODE_ID);
+  assert.equal(map?.kind, "brain-map");
+  assert.match(map?.markdown ?? "", /## Role In The System/);
+  assert.match(map?.markdown ?? "", /## Knowledge Layers/);
+  assert.match(map?.markdown ?? "", /### Cross-Brain Map/);
+  assert.match(map?.markdown ?? "", /## Graph Rules/);
+  assert.match(
+    map?.markdown ?? "",
+    /- Personal Cortex: \[\[personal-cortex-brain\]\]/,
   );
-  assert.deepEqual(
-    searchBigBrainCorpus(corpus(), "projects").map((result) => result.id),
-    [projectFileId],
-  );
+});
+
+test("uses explicit Buzz theme-token Markdown styles instead of an unavailable prose plugin", () => {
+  assert.doesNotMatch(BIG_BRAIN_MARKDOWN_CLASS, /\bprose\b/);
+  for (const selector of [
+    "[&_h1]",
+    "[&_h2]",
+    "[&_h3]",
+    "[&_a]",
+    "[&_code]",
+    "[&_pre]",
+    "[&_table]",
+    "[&_th]",
+    "[&_td]",
+  ]) {
+    const escapedSelector = selector
+      .replaceAll("[", String.raw`\[`)
+      .replaceAll("]", String.raw`\]`);
+    assert.match(BIG_BRAIN_MARKDOWN_CLASS, new RegExp(escapedSelector));
+  }
+  assert.match(BIG_BRAIN_MARKDOWN_CLASS, /text-foreground/);
+  assert.match(BIG_BRAIN_MARKDOWN_CLASS, /border-border/);
+  assert.match(BIG_BRAIN_MARKDOWN_CLASS, /text-primary/);
+});
+
+test("search returns original-style snippets, match reasons, and graph neighbour counts", () => {
+  const value = corpus();
+  value.files[0] = {
+    ...value.files[0],
+    name: "memory-keeper.md",
+    body: "# Memory Keeper\n\n## Runtime Notes\n\nThe keeper coordinates durable memory for Buzz agents.",
+    content:
+      "---\ntags: [memory, agent]\ntype: concept\n---\n# Memory Keeper\n\n## Runtime Notes\n\nThe keeper coordinates durable memory for Buzz agents.",
+    frontmatter: { tags: ["memory", "agent"], type: "concept" },
+  };
+  const [result] = searchBigBrainCorpus(value, "keeper");
+  assert.equal(result?.id, agentFileId);
+  // `useWikiSearch` keeps the first highest-scoring heading chunk on a tie.
+  assert.match(result?.snippet ?? "", /Memory Keeper: # Memory Keeper/i);
+  assert.equal(result?.neighborCount, 1);
+  assert.ok(result?.whyMatched.includes("title"));
+  assert.ok(result?.whyMatched.includes("chunk"));
 });

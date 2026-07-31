@@ -44,6 +44,7 @@ import {
 
 export {
   buildBigBrainPreview,
+  BIG_BRAIN_MARKDOWN_CLASS,
   resolveGraphWikiLink,
   wikiLinksToMarkdown,
 } from "./bigBrainPreview.tsx";
@@ -250,20 +251,148 @@ export function resolveBigBrainFocus(
 export type BigBrainSearchResult = Pick<
   BigBrainFile,
   "id" | "name" | "path" | "moduleTitle"
->;
+> & {
+  snippet: string;
+  whyMatched: readonly string[];
+  neighborCount: number;
+};
 
-/** Search title, path, frontmatter and markdown body, preserving corpus order. */
+type BigBrainSearchChunk = {
+  headingPath: readonly string[];
+  text: string;
+  score: number;
+};
+
+function searchTerms(query: string): string[] {
+  return query
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .map((term) => term.trim())
+    .filter(Boolean);
+}
+
+/** Port of the original heading-aware chunking used by useWikiSearch. */
+function searchChunks(
+  file: BigBrainFile,
+  terms: readonly string[],
+): BigBrainSearchChunk[] {
+  const lines = file.body.split("\n");
+  const headingPath: string[] = [];
+  const chunks: BigBrainSearchChunk[] = [];
+  let section: string[] = [];
+  let activePath = [file.name.replace(/\.md$/i, "")];
+  const score = (text: string, path: readonly string[]) => {
+    const lowered = text.toLocaleLowerCase();
+    const headings = path.join(" ").toLocaleLowerCase();
+    return terms.reduce(
+      (total, term) =>
+        total +
+        (headings.includes(term) ? 2 : 0) +
+        (lowered.includes(term) ? 1 : 0),
+      0,
+    );
+  };
+  const flush = () => {
+    const text = section.join("\n").trim();
+    if (!text) return;
+    chunks.push({
+      headingPath: activePath,
+      text,
+      score: score(text, activePath),
+    });
+    section = [];
+  };
+
+  for (const line of lines) {
+    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+    if (heading) {
+      flush();
+      const level = heading[1]?.length ?? 1;
+      headingPath.splice(level - 1);
+      headingPath[level - 1] = heading[2]?.trim() ?? "";
+      activePath = headingPath.filter(Boolean);
+      section.push(line);
+      continue;
+    }
+    section.push(line);
+  }
+  flush();
+  return chunks;
+}
+
+function formatSearchSnippet(chunk: BigBrainSearchChunk | undefined): string {
+  if (!chunk) return "No matching section found.";
+  const heading =
+    chunk.headingPath.length > 0 ? `${chunk.headingPath.join(" / ")}: ` : "";
+  const text = chunk.text.replace(/\s+/g, " ").trim();
+  return `${heading}${text.length > 170 ? `${text.slice(0, 170)}...` : text}`;
+}
+
+function wikiNeighborCounts(corpus: BigBrainCorpus): Map<string, number> {
+  const neighbors = new Map<string, Set<string>>();
+  for (const edge of corpus.edges) {
+    if (edge.kind !== "wiki" || edge.unresolved) continue;
+    const source = neighbors.get(edge.source) ?? new Set<string>();
+    source.add(edge.target);
+    neighbors.set(edge.source, source);
+    const target = neighbors.get(edge.target) ?? new Set<string>();
+    target.add(edge.source);
+    neighbors.set(edge.target, target);
+  }
+  return new Map([...neighbors].map(([id, values]) => [id, values.size]));
+}
+
+/**
+ * Source-faithful GraphSearchPanel data: heading snippets, human-readable match
+ * reasons, and wiki-graph neighbour counts from the original useWikiSearch flow.
+ */
 export function searchBigBrainCorpus(
   corpus: BigBrainCorpus,
   query: string,
   limit = 20,
 ): BigBrainSearchResult[] {
   const needle = query.trim().toLocaleLowerCase();
-  if (!needle) return [];
+  const terms = searchTerms(query);
+  if (!needle || terms.length === 0) return [];
+  const neighborCounts = wikiNeighborCounts(corpus);
   return corpus.files
-    .filter((file) => {
-      const haystack = `${file.name}\n${file.path}\n${file.body}\n${JSON.stringify(file.frontmatter)}`;
-      return haystack.toLocaleLowerCase().includes(needle);
+    .flatMap((file) => {
+      const title = file.name.replace(/\.md$/i, "").toLocaleLowerCase();
+      const path = file.path.toLocaleLowerCase();
+      const body = file.body.toLocaleLowerCase();
+      const metadata = JSON.stringify(file.frontmatter).toLocaleLowerCase();
+      const chunks = searchChunks(file, terms)
+        .filter((chunk) => chunk.score > 0)
+        .sort((left, right) => right.score - left.score);
+      const matched = terms.every(
+        (term) =>
+          title.includes(term) ||
+          path.includes(term) ||
+          body.includes(term) ||
+          metadata.includes(term),
+      );
+      if (!matched) return [];
+      const whyMatched = new Set<string>();
+      // Keep the original useWikiSearch presentation order: index match,
+      // heading chunk, explicit field reason, then graph context.
+      whyMatched.add("fulltext");
+      if (chunks.length > 0) whyMatched.add("chunk");
+      if (title.includes(needle)) whyMatched.add("title");
+      if (path.includes(needle)) whyMatched.add("path");
+      if (metadata.includes(needle)) whyMatched.add("property");
+      const neighborCount = neighborCounts.get(file.id) ?? 0;
+      if (neighborCount > 0) whyMatched.add("graph");
+      return [
+        {
+          id: file.id,
+          name: file.name,
+          path: file.path,
+          moduleTitle: file.moduleTitle,
+          snippet: formatSearchSnippet(chunks[0]),
+          whyMatched: [...whyMatched],
+          neighborCount,
+        },
+      ];
     })
     .sort((left, right) => {
       const leftTitle = left.name.toLocaleLowerCase();
@@ -272,13 +401,7 @@ export function searchBigBrainCorpus(
       const rightRank = rightTitle.startsWith(needle) ? 0 : 1;
       return leftRank - rightRank || left.path.localeCompare(right.path);
     })
-    .slice(0, limit)
-    .map(({ id, name, path, moduleTitle }) => ({
-      id,
-      name,
-      path,
-      moduleTitle,
-    }));
+    .slice(0, limit);
 }
 
 function nodeThemeColor(node: BigBrainGraphNode): string {
@@ -721,6 +844,15 @@ export function BigBrainGraph({
                   <span className="truncate font-mono text-xs text-muted-foreground">
                     {result.moduleTitle} / {result.path}
                   </span>
+                  <small className="line-clamp-2 text-xs text-muted-foreground">
+                    {result.snippet}
+                  </small>
+                  <em className="truncate text-xs not-italic text-muted-foreground">
+                    {result.whyMatched.slice(0, 4).join(" · ")}
+                    {result.neighborCount > 0
+                      ? ` · ${result.neighborCount} neighbors`
+                      : ""}
+                  </em>
                 </button>
               ))}
             </div>
