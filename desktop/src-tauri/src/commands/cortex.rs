@@ -6,12 +6,24 @@
 //! a running app.
 
 use std::path::Path;
+use std::sync::Mutex;
+use std::time::Duration;
 
 use buzz_core_pkg::kind::KIND_LONG_FORM;
+use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode};
+use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::{app_state::AppState, relay::query_relay};
+
+/// Tauri event emitted when the watched Cortex vault changes on disk.
+pub const CORTEX_CHANGED_EVENT: &str = "cortex-changed";
+
+/// Holds the live filesystem debouncer so it isn't dropped (dropping stops the
+/// watch). Replacing it re-points the watch at a new vault path.
+#[derive(Default)]
+pub struct CortexWatcher(pub Mutex<Option<Debouncer<RecommendedWatcher, RecommendedCache>>>);
 
 /// One markdown file from the Cortex vault: its path relative to the vault
 /// root (forward-slash separated) and its full content.
@@ -78,6 +90,43 @@ pub fn relay_brain_cortex_file(key: &str, tags: &[String], content: &str) -> Cor
         path: format!("relay/{key}.md"),
         content: format!("---\ntype: knowledge\ntags: [{tag_list}]\n---\n{content}"),
     }
+}
+
+/// Tauri command: start (or re-point) a debounced recursive watch on the Cortex
+/// vault. On any change it emits `cortex-changed` so the Brain view reloads —
+/// live-watch for the local half (the relay half uses a live subscription).
+#[tauri::command]
+pub fn watch_cortex(
+    path: String,
+    app: AppHandle,
+    state: State<'_, CortexWatcher>,
+) -> Result<(), String> {
+    let root = Path::new(&path);
+    if !root.is_dir() {
+        return Err(format!("cortex vault not found: {path}"));
+    }
+
+    let emit_app = app.clone();
+    let mut debouncer = new_debouncer(
+        Duration::from_millis(250),
+        None,
+        move |result: DebounceEventResult| {
+            // A batch of ≥1 real change → one reload signal. Errors are ignored:
+            // a dropped event just means the next change re-triggers the reload.
+            if result.map(|events| !events.is_empty()).unwrap_or(false) {
+                let _ = emit_app.emit(CORTEX_CHANGED_EVENT, ());
+            }
+        },
+    )
+    .map_err(|e| format!("watch init: {e}"))?;
+
+    debouncer
+        .watch(root, RecursiveMode::Recursive)
+        .map_err(|e| format!("watch {path}: {e}"))?;
+
+    // Replacing the stored debouncer drops the previous one, stopping its watch.
+    *state.0.lock().map_err(|e| e.to_string())? = Some(debouncer);
+    Ok(())
 }
 
 /// Tauri command: read brain-bearing notes from the relay (the relay half of the

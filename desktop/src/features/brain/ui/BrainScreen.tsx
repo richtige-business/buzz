@@ -5,6 +5,10 @@ import {
   loadBrainGraph,
 } from "@/features/brain/lib/buildBrainGraph";
 import { getCortexPath, setCortexPath } from "@/features/brain/lib/cortexPath";
+import {
+  onCortexChanged,
+  startCortexWatch,
+} from "@/features/brain/lib/watchCortex";
 import { BrainGraphFlow } from "./BrainGraphFlow";
 
 type State =
@@ -32,8 +36,16 @@ export function BrainScreen() {
       );
   }, []);
 
+  // Live-watch the local vault: load once, then reload on any on-disk change
+  // (debounced in Rust). The relay half stays live via its own subscription.
   useEffect(() => {
-    load(getCortexPath());
+    const vaultPath = getCortexPath();
+    load(vaultPath);
+    void startCortexWatch(vaultPath).catch(() => {});
+    const unlisten = onCortexChanged(() => load(vaultPath));
+    return () => {
+      void unlisten.then((off) => off());
+    };
   }, [load]);
 
   const onReload = () => {

@@ -358,6 +358,7 @@ pub fn run() {
         .manage(BuilderlabSession::default())
         .manage(BuilderlabLogin::default())
         .manage(commands::pairing::PairingHandle::new())
+        .manage(CortexWatcher::default())
         .setup(move |app| {
             let app_handle = app.handle().clone();
 
@@ -732,6 +733,7 @@ pub fn run() {
             set_canvas,
             read_cortex,
             read_relay_brain,
+            watch_cortex,
             get_feed,
             search_messages,
             send_channel_message,
