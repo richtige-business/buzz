@@ -20,20 +20,31 @@ function comparePaths(left, right) {
  * Build a deterministic, content-free metadata inventory for one filesystem tree.
  * Symlinks are recorded but never followed.
  */
-export async function inventoryTree(root, { excludePrefixes = [] } = {}) {
-  const entries = [];
-  const excluded = excludePrefixes.map((prefix) => {
+function normalizePrefixes(prefixes, label) {
+  return prefixes.map((prefix) => {
     const normalized = prefix.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
     if (!normalized || normalized.split("/").includes("..")) {
-      throw new Error(`unsafe exclude prefix: ${prefix}`);
+      throw new Error(`unsafe ${label} prefix: ${prefix}`);
     }
     return normalized;
   });
+}
 
-  const isExcluded = (relative) =>
-    excluded.some(
-      (prefix) => relative === prefix || relative.startsWith(`${prefix}/`),
-    );
+function isWithin(relative, prefixes) {
+  return prefixes.some(
+    (prefix) => relative === prefix || relative.startsWith(`${prefix}/`),
+  );
+}
+
+export async function inventoryTree(
+  root,
+  { excludePrefixes = [], metadataOnlyPrefixes = [] } = {},
+) {
+  const entries = [];
+  const excluded = normalizePrefixes(excludePrefixes, "exclude");
+  const metadataOnly = normalizePrefixes(metadataOnlyPrefixes, "metadata-only");
+
+  const isExcluded = (relative) => isWithin(relative, excluded);
 
   async function walk(relativeDirectory) {
     const absoluteDirectory = path.join(root, relativeDirectory);
@@ -57,12 +68,21 @@ export async function inventoryTree(root, { excludePrefixes = [] } = {}) {
         entries.push({ ...common, type: "directory", size: 0 });
         await walk(relativeNative);
       } else if (stat.isFile()) {
-        entries.push({
-          ...common,
-          type: "file",
-          size: stat.size,
-          sha256: await hashFile(absolute),
-        });
+        if (isWithin(relative, metadataOnly)) {
+          entries.push({
+            ...common,
+            type: "file",
+            size: stat.size,
+            verification: "deferred-to-transfer",
+          });
+        } else {
+          entries.push({
+            ...common,
+            type: "file",
+            size: stat.size,
+            sha256: await hashFile(absolute),
+          });
+        }
       } else {
         entries.push({ ...common, type: "other", size: stat.size });
       }
@@ -77,15 +97,22 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [root, output, ...options] = process.argv.slice(2);
   if (!root || !output) {
     throw new Error(
-      "usage: inventory.mjs <root> <output.json> [--exclude-prefix=<path>]",
+      "usage: inventory.mjs <root> <output.json> [--exclude-prefix=<path>] [--metadata-only-prefix=<path>]",
     );
   }
-  const excludePrefixes = options.map((option) => {
-    const marker = "--exclude-prefix=";
-    if (!option.startsWith(marker)) throw new Error(`unknown option: ${option}`);
-    return option.slice(marker.length);
+  const excludePrefixes = [];
+  const metadataOnlyPrefixes = [];
+  for (const option of options) {
+    if (option.startsWith("--exclude-prefix=")) {
+      excludePrefixes.push(option.slice("--exclude-prefix=".length));
+    } else if (option.startsWith("--metadata-only-prefix=")) {
+      metadataOnlyPrefixes.push(option.slice("--metadata-only-prefix=".length));
+    } else throw new Error(`unknown option: ${option}`);
+  }
+  const inventory = await inventoryTree(root, {
+    excludePrefixes,
+    metadataOnlyPrefixes,
   });
-  const inventory = await inventoryTree(root, { excludePrefixes });
   await writeFile(output, `${JSON.stringify(inventory, null, 2)}\n`, {
     flag: "wx",
   });

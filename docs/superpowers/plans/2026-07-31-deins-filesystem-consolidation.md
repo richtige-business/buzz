@@ -290,9 +290,12 @@ filename only after its contents and checksum have been recorded in
 - [ ] **Step 3: Generate both Cortex inventories and the comparison**
 
 Run the Task 1 inventory CLI twice for Big Brain: one complete preservation
-inventory and one Knowledge Cortex inventory with `--exclude-prefix=code`. Run
-the Agent Workspace inventory without that exclusion because it has no physical
-top-level `code/` subtree. Compare only the two Knowledge Cortex inventories:
+inventory with `--metadata-only-prefix=code` and one Knowledge Cortex inventory
+with `--exclude-prefix=code`. The first records every physical code path, mode,
+type, and size while deferring expensive content hashes to the verified transfer;
+this avoids known Desktop File Provider stalls. Run the Agent Workspace inventory
+without that exclusion because it has no physical top-level `code/` subtree.
+Compare only the two Knowledge Cortex inventories:
 
 ```text
 /Users/lucrobuste/agent-workspace/cortex

@@ -42,3 +42,19 @@ test("can exclude a physical subtree from a knowledge inventory", async (t) => {
     ["brains", "brains/index.md"],
   );
 });
+
+test("can defer hashing for a physical subtree until transfer verification", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "deins-metadata-inventory-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, "code"));
+  await writeFile(path.join(root, "code", "large.bin"), "code-bytes");
+  await writeFile(path.join(root, "knowledge.md"), "knowledge-bytes");
+
+  const entries = await inventoryTree(root, { metadataOnlyPrefixes: ["code"] });
+  const codeEntry = entries.find((entry) => entry.path === "code/large.bin");
+  const knowledgeEntry = entries.find((entry) => entry.path === "knowledge.md");
+
+  assert.equal(codeEntry.sha256, undefined);
+  assert.equal(codeEntry.verification, "deferred-to-transfer");
+  assert.equal(typeof knowledgeEntry.sha256, "string");
+});
