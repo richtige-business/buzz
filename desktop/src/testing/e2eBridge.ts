@@ -2911,6 +2911,92 @@ let mockPersonas: RawPersona[] = [];
 let mockTeams: RawTeam[] = [];
 // Listeners registered via the mock __TAURI_INTERNALS__.listen — keyed by event name.
 const tauriEventListeners = new Map<string, Set<() => void>>();
+
+type MockCortexFile = {
+  path: string;
+  content: string;
+};
+
+/**
+ * A compact, canonical Cortex: a root Brain, two top-level Sub-Brains and one
+ * nested Project Brain. It gives E2E captures the same anchor and wikilink
+ * vocabulary that the Big Brain projection expects from a local vault.
+ */
+const CANONICAL_MOCK_CORTEX_FILES: readonly MockCortexFile[] = [
+  {
+    path: "Cortex/index.md",
+    content: `---
+tags: [cortex, knowledge]
+---
+# Cortex
+
+The editable knowledge source for [[Cortex/agents-brain/agents-brain|Agents]] and [[Cortex/projects-brain/projects-brain|Projects]].`,
+  },
+  {
+    path: "Cortex/agents-brain/agents-brain.md",
+    content: `---
+tags: [agents, runtime]
+---
+# Agents
+
+Agent roles and their assigned knowledge live here. See [[Cortex/agents-brain/codex-runtime]].`,
+  },
+  {
+    path: "Cortex/agents-brain/codex-runtime.md",
+    content: `---
+tags: [agents, codex]
+---
+# Codex Runtime
+
+Codex can use the [[Cortex/projects-brain/release-brain/release-plan|Release Plan]] as its project context.`,
+  },
+  {
+    path: "Cortex/projects-brain/projects-brain.md",
+    content: `---
+tags: [projects, collaboration]
+---
+# Projects
+
+Active project knowledge is organised below this Brain.`,
+  },
+  {
+    path: "Cortex/projects-brain/release-brain/release-brain.md",
+    content: `---
+tags: [release, planning]
+---
+# Release
+
+The release Sub-Brain connects implementation, verification and rollout.`,
+  },
+  {
+    path: "Cortex/projects-brain/release-brain/release-plan.md",
+    content: `---
+tags: [release, verification]
+---
+# Release Plan
+
+Verify the [[Cortex/agents-brain/codex-runtime|Codex Runtime]] before publishing the release.`,
+  },
+];
+
+let mockCortexFiles: MockCortexFile[] = [];
+let mockWatchedCortexPath: string | null = null;
+
+function snapshotMockCortexFiles(): MockCortexFile[] {
+  return mockCortexFiles
+    .map((file) => ({ ...file }))
+    .sort((left, right) => left.path.localeCompare(right.path));
+}
+
+function resetMockCortex() {
+  mockCortexFiles = CANONICAL_MOCK_CORTEX_FILES.map((file) => ({ ...file }));
+  mockWatchedCortexPath = null;
+}
+
+function emitMockTauriEvent(event: string) {
+  for (const callback of tauriEventListeners.get(event) ?? []) callback();
+}
+
 const openedExternalUrls: string[] = [];
 const defaultMockRelayAgents: RawRelayAgent[] = [
   {
@@ -9397,6 +9483,7 @@ export function maybeInstallE2eTauriMocks() {
   resetMockWorkflows();
   resetMockMesh();
   resetMockUserStatuses();
+  resetMockCortex();
   resetMockPersonaCatalogEvents(config);
   resetMockSaveSubscriptions(config);
   resetMockPendingCommunityDeepLinks(config);
@@ -9866,6 +9953,60 @@ export function maybeInstallE2eTauriMocks() {
         }
         return;
       }
+      // ── Cortex vault ───────────────────────────────────────────────────
+      // The E2E browser has no local filesystem. Keep a mutable in-memory
+      // vault, but preserve the native command shapes so the Big Brain route
+      // exercises its real import/read/write/watch boundary.
+      case "import_cortex": {
+        const path = (payload as { path?: string } | null)?.path?.trim();
+        if (!path) throw new Error("empty cortex vault path");
+        const files = snapshotMockCortexFiles();
+        return { sourcePath: path, fileCount: files.length, files };
+      }
+      case "read_cortex": {
+        const path = (payload as { path?: string } | null)?.path?.trim();
+        if (!path) throw new Error("cortex vault not found");
+        return snapshotMockCortexFiles();
+      }
+      case "read_cortex_file": {
+        const relPath = (
+          payload as { relPath?: string } | null
+        )?.relPath?.trim();
+        if (!relPath) throw new Error("empty cortex path");
+        const file = mockCortexFiles.find(
+          (candidate) => candidate.path === relPath,
+        );
+        if (!file) throw new Error(`cortex file not found: ${relPath}`);
+        return file.content;
+      }
+      case "write_cortex": {
+        const input = payload as {
+          content?: string;
+          path?: string;
+          relPath?: string;
+        } | null;
+        const path = input?.path?.trim();
+        const relPath = input?.relPath?.trim();
+        if (!path || !relPath) throw new Error("unsafe cortex path");
+        const content = input?.content ?? "";
+        const existing = mockCortexFiles.find(
+          (candidate) => candidate.path === relPath,
+        );
+        if (existing) existing.content = content;
+        else mockCortexFiles.push({ path: relPath, content });
+        if (mockWatchedCortexPath === path) {
+          emitMockTauriEvent("cortex-changed");
+        }
+        return;
+      }
+      case "watch_cortex": {
+        const path = (payload as { path?: string } | null)?.path?.trim();
+        if (!path) throw new Error("cortex vault not found");
+        mockWatchedCortexPath = path;
+        return;
+      }
+      case "read_relay_brain":
+        return [];
       case "get_profile":
         return handleGetProfile(activeConfig);
       case "update_profile":
