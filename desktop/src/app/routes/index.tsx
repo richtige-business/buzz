@@ -3,12 +3,14 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { useChannelsQuery } from "@/features/channels/hooks";
-import { HomeScreen } from "@/features/home/ui/HomeScreen";
+import { InboxScreenRoute } from "@/features/home/ui/InboxScreenRoute";
 import {
   consumePendingWelcomeChannel,
   WELCOME_CHANNEL_READY_EVENT,
 } from "@/features/onboarding/welcome";
-import { useIdentityQuery } from "@/shared/api/hooks";
+import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
+import { HomeDashboard } from "@/features/workspace/ui/dashboard/HomeDashboard";
+import { SpacesDashboard } from "@/features/workspace/ui/dashboard/SpacesDashboard";
 
 type HomeRouteSearch = {
   item?: string;
@@ -43,10 +45,31 @@ export const Route = createFileRoute("/")({
   component: HomeRouteComponent,
 });
 
+/**
+ * `/` is the deins Home dashboard — the personal command centre.
+ *
+ * Buzz's inbox still serves this route for deep links that address a feed item
+ * or a profile, and is otherwise reached from the Inbox icon in the top chrome.
+ * The pending-welcome-channel redirect stays here because this is the route the
+ * app starts on.
+ */
 function HomeRouteComponent() {
+  const search = Route.useSearch();
+  const shell = useOptionalWorkspaceShell();
+  useWelcomeChannelRedirect();
+
+  if (search.item || search.profile) {
+    return <InboxScreenRoute />;
+  }
+
+  // The dashboard follows the sidebar scope rather than a separate route, so
+  // switching Home ⇄ Spaces never loses the surface you are on.
+  return shell?.area === "spaces" ? <SpacesDashboard /> : <HomeDashboard />;
+}
+
+function useWelcomeChannelRedirect() {
   const { goChannel } = useAppNavigation();
   const channelsQuery = useChannelsQuery();
-  const identityQuery = useIdentityQuery();
   const channels = channelsQuery.data ?? [];
   const availableChannelIds = React.useMemo(
     () => new Set(channels.map((channel) => channel.id)),
@@ -89,14 +112,4 @@ function HomeRouteComponent() {
   React.useEffect(() => {
     openPendingWelcomeChannel(availableChannelIds);
   }, [availableChannelIds, openPendingWelcomeChannel]);
-
-  return (
-    <HomeScreen
-      availableChannelIds={availableChannelIds}
-      currentPubkey={identityQuery.data?.pubkey}
-      onOpenContext={(channelId, messageId, threadRootId) => {
-        void goChannel(channelId, { messageId, threadRootId });
-      }}
-    />
-  );
 }

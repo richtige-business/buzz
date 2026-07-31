@@ -1,0 +1,126 @@
+import * as React from "react";
+
+import { CONDUCTOR_AGENT_ID } from "@/features/workspace/model/workspaceAgents";
+
+/**
+ * Cross-cutting workspace shell state.
+ *
+ * Deliberately small: page navigation stays on TanStack Router so back/forward
+ * keep working. This holds only the state the router cannot express — which
+ * scope the sidebar is in, which agent the agent bar has selected, and which
+ * connected app is open beside the active conversation.
+ */
+
+export type WorkspaceArea = "home" | "spaces";
+
+/** Which workspaces a shared resource page is showing. */
+export type ResourceScope = "home" | "spaces" | "all";
+
+/** Chat or its paired collaboration canvas, per conversation. */
+export type ConversationMode = "chat" | "canvas";
+
+type WorkspaceShellValue = {
+  area: WorkspaceArea;
+  setArea: (area: WorkspaceArea) => void;
+  activeAgentId: string;
+  setActiveAgentId: (agentId: string) => void;
+  activeApp: string | null;
+  setActiveApp: (app: string | null) => void;
+  resourceScope: ResourceScope;
+  setResourceScope: (scope: ResourceScope) => void;
+  conversationMode: ConversationMode;
+  setConversationMode: (mode: ConversationMode) => void;
+  /** Unread count rendered on the Inbox icon in the top chrome. */
+  inboxBadgeCount: number;
+  setInboxBadgeCount: (count: number) => void;
+};
+
+const WorkspaceShellContext = React.createContext<WorkspaceShellValue | null>(
+  null,
+);
+
+export function WorkspaceShellProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const [area, setAreaState] = React.useState<WorkspaceArea>("home");
+  const [activeAgentId, setActiveAgentId] =
+    React.useState<string>(CONDUCTOR_AGENT_ID);
+  const [activeApp, setActiveApp] = React.useState<string | null>(null);
+  const [resourceScope, setResourceScope] =
+    React.useState<ResourceScope>("home");
+  const [conversationMode, setConversationMode] =
+    React.useState<ConversationMode>("chat");
+  const [inboxBadgeCount, setInboxBadgeCount] = React.useState(0);
+
+  // Switching scope re-defaults the resource lens: Spaces shows Spaces-only,
+  // Home shows Home-only. The user can still override per page.
+  const setArea = React.useCallback((next: WorkspaceArea) => {
+    setAreaState(next);
+    setResourceScope(next === "spaces" ? "spaces" : "home");
+  }, []);
+
+  const value = React.useMemo<WorkspaceShellValue>(
+    () => ({
+      area,
+      setArea,
+      activeAgentId,
+      setActiveAgentId,
+      activeApp,
+      setActiveApp,
+      resourceScope,
+      setResourceScope,
+      conversationMode,
+      setConversationMode,
+      inboxBadgeCount,
+      setInboxBadgeCount,
+    }),
+    [
+      area,
+      setArea,
+      activeAgentId,
+      activeApp,
+      resourceScope,
+      conversationMode,
+      inboxBadgeCount,
+    ],
+  );
+
+  return (
+    <WorkspaceShellContext.Provider value={value}>
+      {children}
+    </WorkspaceShellContext.Provider>
+  );
+}
+
+export function useWorkspaceShell(): WorkspaceShellValue {
+  const value = React.useContext(WorkspaceShellContext);
+  if (!value) {
+    throw new Error(
+      "useWorkspaceShell must be used inside a WorkspaceShellProvider",
+    );
+  }
+  return value;
+}
+
+/**
+ * Shell state for components that may render outside the provider (the top
+ * chrome is mounted by routes that predate the workspace shell).
+ */
+export function useOptionalWorkspaceShell(): WorkspaceShellValue | null {
+  return React.useContext(WorkspaceShellContext);
+}
+
+/**
+ * Publish the inbox unread count from wherever it is computed (AppShell) to
+ * the top chrome, which renders it on the Inbox icon.
+ */
+export function usePublishInboxBadgeCount(count: number): void {
+  const shell = React.useContext(WorkspaceShellContext);
+  const setInboxBadgeCount = shell?.setInboxBadgeCount;
+
+  React.useEffect(() => {
+    setInboxBadgeCount?.(count);
+  }, [count, setInboxBadgeCount]);
+}

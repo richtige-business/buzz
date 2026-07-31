@@ -17,6 +17,7 @@ import type { ChannelType, ChannelVisibility } from "@/shared/api/types";
 import { UpdateIndicator } from "@/features/settings/UpdateIndicator";
 import { cn } from "@/shared/lib/cn";
 import { channelChrome } from "@/shared/layout/chromeLayout";
+import { ConversationModeToggle } from "@/features/workspace/ui/ConversationModeToggle";
 import { Button } from "@/shared/ui/button";
 import { writeTextToClipboard } from "@/shared/lib/clipboard";
 
@@ -161,6 +162,9 @@ export function ChatHeader({
             ) : null}
           </div>
         </div>
+
+        {/* Chat / Canvas is local to this conversation, never global chrome. */}
+        <ConversationModeToggle />
 
         <div className="flex shrink-0 items-center gap-1">
           <UpdateIndicator />

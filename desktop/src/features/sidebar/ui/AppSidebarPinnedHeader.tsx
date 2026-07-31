@@ -1,6 +1,8 @@
 import { Activity, Bot, Brain, FolderGit2, Inbox, Zap } from "lucide-react";
 
 import { TopbarSearch } from "@/features/search/ui/TopbarSearch";
+import { WorkspaceScopeSwitch } from "@/features/workspace/ui/WorkspaceScopeSwitch";
+import { WorkspaceSidebarGlobalActions } from "@/features/workspace/ui/WorkspaceGlobalActions";
 import { FeatureGate } from "@/shared/features";
 import type { Channel, SearchHit } from "@/shared/api/types";
 import {
@@ -65,6 +67,7 @@ export function AppSidebarPinnedHeader({
       className="mx-[3px] shrink-0 px-2 pb-2 pt-3"
       data-testid="sidebar-pinned-header"
     >
+      <WorkspaceSidebarGlobalActions />
       <TopbarSearch
         channelLabels={channelLabels}
         channels={searchChannels}
@@ -78,6 +81,7 @@ export function AppSidebarPinnedHeader({
         onCreateChannel={onCreateChannel}
         suggestionChannels={suggestionChannels}
       />
+      <WorkspaceScopeSwitch />
     </div>
   );
 }

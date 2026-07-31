@@ -1,0 +1,156 @@
+import type * as React from "react";
+import { ChevronDown, Search } from "lucide-react";
+
+import { cn } from "@/shared/lib/cn";
+import { Button } from "@/shared/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu";
+import {
+  type ResourceScope,
+  useWorkspaceShell,
+} from "@/features/workspace/model/WorkspaceShellContext";
+
+/**
+ * Shared chrome for the resource pages (Library, Automations, Plugins,
+ * Marketplace), following the reference composition: title block on the left,
+ * the scope lens plus page actions on the right, optional tab row beneath.
+ */
+
+const SCOPE_LABELS: Record<ResourceScope, string> = {
+  home: "Home only",
+  spaces: "Spaces only",
+  all: "All workspaces",
+};
+
+const SCOPE_ORDER: readonly ResourceScope[] = ["home", "spaces", "all"];
+
+export function WorkspacePageShell({
+  actions,
+  children,
+  description,
+  showScopeFilter = true,
+  title,
+}: {
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+  description: string;
+  showScopeFilter?: boolean;
+  title: string;
+}) {
+  return (
+    <div
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+      data-testid={`workspace-page-${title.toLowerCase()}`}
+    >
+      <div className="mx-auto w-full max-w-5xl px-[7.5%] pb-14 pt-10">
+        <div className="mb-7 flex items-end justify-between gap-4">
+          <div>
+            <h2 className="mb-1 text-xl font-medium tracking-tight text-foreground">
+              {title}
+            </h2>
+            <p className="text-xs text-muted-foreground">{description}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {showScopeFilter ? <WorkspaceScopeFilter /> : null}
+            {actions}
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The scope lens. Spaces defaults to "Spaces only" and Home to "Home only";
+ * the user can widen either to "All workspaces".
+ */
+export function WorkspaceScopeFilter() {
+  const { resourceScope, setResourceScope } = useWorkspaceShell();
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          className="h-8 gap-1 text-xs font-normal"
+          data-testid="workspace-scope-filter"
+          size="sm"
+          variant="outline"
+        >
+          {SCOPE_LABELS[resourceScope]}
+          <ChevronDown className="size-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {SCOPE_ORDER.map((scope) => (
+          <DropdownMenuItem
+            key={scope}
+            onSelect={() => setResourceScope(scope)}
+          >
+            {SCOPE_LABELS[scope]}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Reference "find" control — a search affordance in the page actions row. */
+export function WorkspaceFindField({
+  placeholder,
+  className,
+}: {
+  placeholder: string;
+  className?: string;
+}) {
+  return (
+    <label
+      className={cn(
+        "flex h-8 w-52 items-center gap-2 rounded-lg border border-input bg-background px-2.5 text-xs text-muted-foreground focus-within:ring-1 focus-within:ring-ring",
+        className,
+      )}
+    >
+      <Search className="size-3.5 shrink-0" />
+      <input
+        className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-hidden placeholder:text-muted-foreground"
+        placeholder={placeholder}
+        type="search"
+      />
+    </label>
+  );
+}
+
+/** Reference tab row used by Library, Automations and Plugins. */
+export function WorkspaceTabs({
+  tabs,
+  value,
+  onValueChange,
+}: {
+  tabs: readonly string[];
+  value: string;
+  onValueChange: (next: string) => void;
+}) {
+  return (
+    <div className="mb-4 flex items-center gap-1 border-b border-border pb-2">
+      {tabs.map((tab) => (
+        <button
+          className={cn(
+            "rounded-lg px-2.5 py-1.5 text-xs transition-colors",
+            tab === value
+              ? "bg-accent font-semibold text-accent-foreground"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+          key={tab}
+          onClick={() => onValueChange(tab)}
+          type="button"
+        >
+          {tab}
+        </button>
+      ))}
+    </div>
+  );
+}

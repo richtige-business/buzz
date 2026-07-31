@@ -31,10 +31,8 @@ import {
   useLeaveChannelDialog,
   type SectionDialogValue,
 } from "@/features/sidebar/ui/ChannelSectionDialogs";
-import {
-  AppSidebarPinnedHeader,
-  AppSidebarPrimaryMenu,
-} from "@/features/sidebar/ui/AppSidebarPinnedHeader";
+import { AppSidebarPinnedHeader } from "@/features/sidebar/ui/AppSidebarPinnedHeader";
+import { WorkspaceSidebarBody } from "@/features/workspace/ui/WorkspaceScopeSwitch";
 import { MoreUnreadButton } from "@/features/sidebar/ui/MoreUnreadButton";
 import { SidebarSection } from "@/features/sidebar/ui/SidebarSection";
 import {
@@ -88,7 +86,6 @@ type AppSidebarProps = {
   channels: Channel[];
   currentPubkey?: string;
   fallbackDisplayName?: string;
-  homeBadgeCount: number;
   isAddCommunityOpen?: boolean;
   isLoading: boolean;
   isCreatingChannel: boolean;
@@ -143,11 +140,6 @@ type AppSidebarProps = {
   ) => void;
   onRemoveCommunity: (id: string) => void;
   onCreateAgent: () => void;
-  onSelectAgents: () => void;
-  onSelectBrain: () => void;
-  onSelectProjects: () => void;
-  onSelectPulse: () => void;
-  onSelectWorkflows: () => void;
   onSelectHome: () => void;
   onSelectChannel: (channelId: string) => void;
   onOpenSearchResult: (hit: SearchHit) => void;
@@ -183,7 +175,6 @@ export function AppSidebar({
   channels,
   currentPubkey,
   fallbackDisplayName,
-  homeBadgeCount,
   onBackgroundClick,
   isAddCommunityOpen,
   isLoading,
@@ -213,11 +204,6 @@ export function AppSidebar({
   onUpdateCommunity,
   onRemoveCommunity,
   onCreateAgent,
-  onSelectAgents,
-  onSelectBrain,
-  onSelectProjects,
-  onSelectPulse,
-  onSelectWorkflows,
   onSelectHome,
   onSelectChannel,
   onOpenSearchResult,
@@ -604,22 +590,7 @@ export function AppSidebar({
             data-sidebar-background
             ref={scrollRef}
           >
-            <div
-              className="flex w-full flex-col gap-2 px-[3px]"
-              data-sidebar-background
-              data-testid="sidebar-scroll-content"
-            >
-              <AppSidebarPrimaryMenu
-                homeBadgeCount={homeBadgeCount}
-                onSelectAgents={onSelectAgents}
-                onSelectBrain={onSelectBrain}
-                onSelectHome={onSelectHome}
-                onSelectProjects={onSelectProjects}
-                onSelectPulse={onSelectPulse}
-                onSelectWorkflows={onSelectWorkflows}
-                selectedView={selectedView}
-              />
-
+            <WorkspaceSidebarBody onNewChat={onNewMessage}>
               {isLoading ? (
                 <SidebarLoadingContent shape={sidebarLoadingShape} />
               ) : null}
@@ -856,7 +827,7 @@ export function AppSidebar({
                   {errorMessage}
                 </div>
               ) : null}
-            </div>
+            </WorkspaceSidebarBody>
           </SidebarContent>
         </div>
 

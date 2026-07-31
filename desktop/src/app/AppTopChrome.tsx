@@ -12,6 +12,7 @@ import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/cn";
 import { topChromeBackdrop } from "@/shared/layout/chromeLayout";
 import { useOptionalSidebar } from "@/shared/ui/sidebar";
+import { WorkspaceTopChromeSlots } from "@/features/workspace/ui/WorkspaceTopChromeSlots";
 
 type AppTopChromeProps = {
   canGoBack: boolean;
@@ -130,6 +131,11 @@ export function AppTopChrome({
         >
           <ChevronRight />
         </Button>
+      </div>
+      <div className="pointer-events-none absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center">
+        <div className="pointer-events-auto">
+          <WorkspaceTopChromeSlots />
+        </div>
       </div>
     </div>
   );

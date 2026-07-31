@@ -4,6 +4,7 @@ import { getCachedSearchHitEvent } from "@/app/navigation/searchHitEventCache";
 import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { useChannelsQuery } from "@/features/channels/hooks";
 import { ChannelScreen } from "@/features/channels/ui/ChannelScreen";
+import { WorkspaceConversationSurface } from "@/features/workspace/ui/WorkspaceConversationSurface";
 import {
   getThreadReference,
   isBroadcastReply,
@@ -195,21 +196,23 @@ export function ChannelRouteScreen({
   }
 
   return (
-    <ChannelScreen
-      activeChannel={activeChannel}
-      autoSendDraftKey={autoSendDraftKey}
-      currentIdentity={identityQuery.data}
-      currentProfile={profileQuery.data}
-      onCloseForumPost={() => {
-        void closeForumPost(channelId);
-      }}
-      onSelectForumPost={(postId) => {
-        void goForumPost(channelId, postId);
-      }}
-      selectedForumPostId={selectedPostId}
-      targetForumReplyId={targetReplyId}
-      targetMessageEvents={targetMessageEvents}
-      targetMessageId={targetMessageId}
-    />
+    <WorkspaceConversationSurface>
+      <ChannelScreen
+        activeChannel={activeChannel}
+        autoSendDraftKey={autoSendDraftKey}
+        currentIdentity={identityQuery.data}
+        currentProfile={profileQuery.data}
+        onCloseForumPost={() => {
+          void closeForumPost(channelId);
+        }}
+        onSelectForumPost={(postId) => {
+          void goForumPost(channelId, postId);
+        }}
+        selectedForumPostId={selectedPostId}
+        targetForumReplyId={targetReplyId}
+        targetMessageEvents={targetMessageEvents}
+        targetMessageId={targetMessageId}
+      />
+    </WorkspaceConversationSurface>
   );
 }

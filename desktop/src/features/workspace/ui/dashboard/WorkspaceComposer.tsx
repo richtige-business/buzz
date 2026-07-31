@@ -1,0 +1,106 @@
+import * as React from "react";
+import {
+  ArrowUp,
+  Blocks,
+  Bot,
+  FolderKanban,
+  Plus,
+  Sparkles,
+} from "lucide-react";
+
+import { cn } from "@/shared/lib/cn";
+
+/**
+ * The dashboard composer — deliberately compact and set well below the orb, as
+ * in the reference, with the project / plugins / agent-team context row
+ * underneath rather than inside the field.
+ */
+export function WorkspaceComposer({
+  className,
+  onSubmit,
+  placeholder,
+  tools,
+}: {
+  className?: string;
+  onSubmit?: (value: string) => void;
+  placeholder: string;
+  tools: readonly {
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[];
+}) {
+  const [value, setValue] = React.useState("");
+
+  const submit = () => {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return;
+    }
+    onSubmit?.(trimmed);
+    setValue("");
+  };
+
+  return (
+    <div className={cn("mx-auto w-full max-w-2xl", className)}>
+      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-lg">
+        <textarea
+          className="block h-12 w-full resize-none bg-transparent px-4 pt-3.5 text-xs text-foreground outline-hidden placeholder:text-muted-foreground"
+          data-testid="workspace-composer-input"
+          onChange={(event) => setValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+          placeholder={placeholder}
+          value={value}
+        />
+        <div className="flex items-center gap-2 px-2.5 pb-2.5 pt-0.5">
+          <button
+            aria-label="Add context"
+            className="grid size-7 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:text-foreground"
+            type="button"
+          >
+            <Plus className="size-3.5" />
+          </button>
+          <button
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-2xs text-muted-foreground transition-colors hover:text-foreground"
+            type="button"
+          >
+            <Sparkles className="size-3" />
+            Think
+          </button>
+          <button
+            aria-label="Send"
+            className="ml-auto grid size-7 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90"
+            data-testid="workspace-composer-send"
+            onClick={submit}
+            type="button"
+          >
+            <ArrowUp className="size-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-1.5 flex flex-wrap items-center gap-1 rounded-b-xl bg-accent/40 px-2 py-1.5">
+        {tools.map((tool) => (
+          <button
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            key={tool.label}
+            type="button"
+          >
+            <tool.icon className="size-3" />
+            {tool.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export const HOME_COMPOSER_TOOLS = [
+  { label: "Choose project", icon: FolderKanban },
+  { label: "Plugins", icon: Blocks },
+  { label: "Agent team", icon: Bot },
+] as const;

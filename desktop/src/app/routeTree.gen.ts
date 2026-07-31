@@ -10,12 +10,17 @@ import { Route as settingsRouteImport } from "./routes/settings";
 import { Route as remindersRouteImport } from "./routes/reminders";
 import { Route as pulseRouteImport } from "./routes/pulse";
 import { Route as projectsRouteImport } from "./routes/projects";
+import { Route as pluginsRouteImport } from "./routes/plugins";
+import { Route as marketplaceRouteImport } from "./routes/marketplace";
+import { Route as libraryRouteImport } from "./routes/library";
+import { Route as inboxRouteImport } from "./routes/inbox";
 import { Route as brainRouteImport } from "./routes/brain";
 import { Route as agentsRouteImport } from "./routes/agents";
 import { Route as indexRouteImport } from "./routes/index";
 import { Route as workflowsDotworkflowIdRouteImport } from "./routes/workflows.$workflowId";
 import { Route as projectsDotprojectIdRouteImport } from "./routes/projects.$projectId";
 import { Route as messagesDotnewRouteImport } from "./routes/messages.new";
+import { Route as chatsDotchatIdRouteImport } from "./routes/chats.$chatId";
 import { Route as channelsDotchannelIdRouteImport } from "./routes/channels.$channelId";
 import { Route as channelsDotchannelIdDotpostsDotpostIdRouteImport } from "./routes/channels.$channelId.posts.$postId";
 
@@ -42,6 +47,26 @@ const pulseRoute = pulseRouteImport.update({
 const projectsRoute = projectsRouteImport.update({
   id: "/projects",
   path: "/projects",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const pluginsRoute = pluginsRouteImport.update({
+  id: "/plugins",
+  path: "/plugins",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const marketplaceRoute = marketplaceRouteImport.update({
+  id: "/marketplace",
+  path: "/marketplace",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const libraryRoute = libraryRouteImport.update({
+  id: "/library",
+  path: "/library",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const inboxRoute = inboxRouteImport.update({
+  id: "/inbox",
+  path: "/inbox",
   getParentRoute: () => rootRouteImport,
 } as any);
 const brainRoute = brainRouteImport.update({
@@ -74,6 +99,11 @@ const messagesDotnewRoute = messagesDotnewRouteImport.update({
   path: "/messages/new",
   getParentRoute: () => rootRouteImport,
 } as any);
+const chatsDotchatIdRoute = chatsDotchatIdRouteImport.update({
+  id: "/chats/$chatId",
+  path: "/chats/$chatId",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const channelsDotchannelIdRoute = channelsDotchannelIdRouteImport.update({
   id: "/channels/$channelId",
   path: "/channels/$channelId",
@@ -90,12 +120,17 @@ export interface FileRoutesByFullPath {
   "/": typeof indexRoute;
   "/agents": typeof agentsRoute;
   "/brain": typeof brainRoute;
+  "/inbox": typeof inboxRoute;
+  "/library": typeof libraryRoute;
+  "/marketplace": typeof marketplaceRoute;
+  "/plugins": typeof pluginsRoute;
   "/projects": typeof projectsRoute;
   "/pulse": typeof pulseRoute;
   "/reminders": typeof remindersRoute;
   "/settings": typeof settingsRoute;
   "/workflows": typeof workflowsRoute;
   "/channels/$channelId": typeof channelsDotchannelIdRoute;
+  "/chats/$chatId": typeof chatsDotchatIdRoute;
   "/messages/new": typeof messagesDotnewRoute;
   "/projects/$projectId": typeof projectsDotprojectIdRoute;
   "/workflows/$workflowId": typeof workflowsDotworkflowIdRoute;
@@ -105,12 +140,17 @@ export interface FileRoutesByTo {
   "/": typeof indexRoute;
   "/agents": typeof agentsRoute;
   "/brain": typeof brainRoute;
+  "/inbox": typeof inboxRoute;
+  "/library": typeof libraryRoute;
+  "/marketplace": typeof marketplaceRoute;
+  "/plugins": typeof pluginsRoute;
   "/projects": typeof projectsRoute;
   "/pulse": typeof pulseRoute;
   "/reminders": typeof remindersRoute;
   "/settings": typeof settingsRoute;
   "/workflows": typeof workflowsRoute;
   "/channels/$channelId": typeof channelsDotchannelIdRoute;
+  "/chats/$chatId": typeof chatsDotchatIdRoute;
   "/messages/new": typeof messagesDotnewRoute;
   "/projects/$projectId": typeof projectsDotprojectIdRoute;
   "/workflows/$workflowId": typeof workflowsDotworkflowIdRoute;
@@ -121,12 +161,17 @@ export interface FileRoutesById {
   "/": typeof indexRoute;
   "/agents": typeof agentsRoute;
   "/brain": typeof brainRoute;
+  "/inbox": typeof inboxRoute;
+  "/library": typeof libraryRoute;
+  "/marketplace": typeof marketplaceRoute;
+  "/plugins": typeof pluginsRoute;
   "/projects": typeof projectsRoute;
   "/pulse": typeof pulseRoute;
   "/reminders": typeof remindersRoute;
   "/settings": typeof settingsRoute;
   "/workflows": typeof workflowsRoute;
   "/channels/$channelId": typeof channelsDotchannelIdRoute;
+  "/chats/$chatId": typeof chatsDotchatIdRoute;
   "/messages/new": typeof messagesDotnewRoute;
   "/projects/$projectId": typeof projectsDotprojectIdRoute;
   "/workflows/$workflowId": typeof workflowsDotworkflowIdRoute;
@@ -138,12 +183,17 @@ export interface FileRouteTypes {
     | "/"
     | "/agents"
     | "/brain"
+    | "/inbox"
+    | "/library"
+    | "/marketplace"
+    | "/plugins"
     | "/projects"
     | "/pulse"
     | "/reminders"
     | "/settings"
     | "/workflows"
     | "/channels/$channelId"
+    | "/chats/$chatId"
     | "/messages/new"
     | "/projects/$projectId"
     | "/workflows/$workflowId"
@@ -153,12 +203,17 @@ export interface FileRouteTypes {
     | "/"
     | "/agents"
     | "/brain"
+    | "/inbox"
+    | "/library"
+    | "/marketplace"
+    | "/plugins"
     | "/projects"
     | "/pulse"
     | "/reminders"
     | "/settings"
     | "/workflows"
     | "/channels/$channelId"
+    | "/chats/$chatId"
     | "/messages/new"
     | "/projects/$projectId"
     | "/workflows/$workflowId"
@@ -168,12 +223,17 @@ export interface FileRouteTypes {
     | "/"
     | "/agents"
     | "/brain"
+    | "/inbox"
+    | "/library"
+    | "/marketplace"
+    | "/plugins"
     | "/projects"
     | "/pulse"
     | "/reminders"
     | "/settings"
     | "/workflows"
     | "/channels/$channelId"
+    | "/chats/$chatId"
     | "/messages/new"
     | "/projects/$projectId"
     | "/workflows/$workflowId"
@@ -184,12 +244,17 @@ export interface RootRouteChildren {
   indexRoute: typeof indexRoute;
   agentsRoute: typeof agentsRoute;
   brainRoute: typeof brainRoute;
+  inboxRoute: typeof inboxRoute;
+  libraryRoute: typeof libraryRoute;
+  marketplaceRoute: typeof marketplaceRoute;
+  pluginsRoute: typeof pluginsRoute;
   projectsRoute: typeof projectsRoute;
   pulseRoute: typeof pulseRoute;
   remindersRoute: typeof remindersRoute;
   settingsRoute: typeof settingsRoute;
   workflowsRoute: typeof workflowsRoute;
   channelsDotchannelIdRoute: typeof channelsDotchannelIdRoute;
+  chatsDotchatIdRoute: typeof chatsDotchatIdRoute;
   messagesDotnewRoute: typeof messagesDotnewRoute;
   projectsDotprojectIdRoute: typeof projectsDotprojectIdRoute;
   workflowsDotworkflowIdRoute: typeof workflowsDotworkflowIdRoute;
@@ -231,6 +296,34 @@ declare module "@tanstack/react-router" {
       path: "/projects";
       fullPath: "/projects";
       preLoaderRoute: typeof projectsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/plugins": {
+      id: "/plugins";
+      path: "/plugins";
+      fullPath: "/plugins";
+      preLoaderRoute: typeof pluginsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/marketplace": {
+      id: "/marketplace";
+      path: "/marketplace";
+      fullPath: "/marketplace";
+      preLoaderRoute: typeof marketplaceRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/library": {
+      id: "/library";
+      path: "/library";
+      fullPath: "/library";
+      preLoaderRoute: typeof libraryRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/inbox": {
+      id: "/inbox";
+      path: "/inbox";
+      fullPath: "/inbox";
+      preLoaderRoute: typeof inboxRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/brain": {
@@ -275,6 +368,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof messagesDotnewRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/chats/$chatId": {
+      id: "/chats/$chatId";
+      path: "/chats/$chatId";
+      fullPath: "/chats/$chatId";
+      preLoaderRoute: typeof chatsDotchatIdRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/channels/$channelId": {
       id: "/channels/$channelId";
       path: "/channels/$channelId";
@@ -296,12 +396,17 @@ const rootRouteChildren: RootRouteChildren = {
   indexRoute: indexRoute,
   agentsRoute: agentsRoute,
   brainRoute: brainRoute,
+  inboxRoute: inboxRoute,
+  libraryRoute: libraryRoute,
+  marketplaceRoute: marketplaceRoute,
+  pluginsRoute: pluginsRoute,
   projectsRoute: projectsRoute,
   pulseRoute: pulseRoute,
   remindersRoute: remindersRoute,
   settingsRoute: settingsRoute,
   workflowsRoute: workflowsRoute,
   channelsDotchannelIdRoute: channelsDotchannelIdRoute,
+  chatsDotchatIdRoute: chatsDotchatIdRoute,
   messagesDotnewRoute: messagesDotnewRoute,
   projectsDotprojectIdRoute: projectsDotprojectIdRoute,
   workflowsDotworkflowIdRoute: workflowsDotworkflowIdRoute,

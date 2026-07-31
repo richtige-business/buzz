@@ -6,6 +6,7 @@ import { AppShellProvider } from "@/app/AppShellContext";
 import * as BuzzTheme from "@/app/BuzzThemeSurfaces";
 import { AppShellOverlays } from "@/app/AppShellOverlays";
 import { AppTopChrome } from "@/app/AppTopChrome";
+import { usePublishInboxBadgeCount } from "@/features/workspace/model/WorkspaceShellContext";
 import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { useBackForwardControls } from "@/app/navigation/useBackForwardControls";
 import { useCommunityNavigationTransitions } from "@/app/useCommunityNavigationTransitions";
@@ -123,15 +124,10 @@ export function AppShell() {
   const queryClient = useQueryClient();
   useManagedAgentRuntimeReconciliation(communitiesHook.communities); // sync storage snapshot
   const {
-    goAgents,
-    goBrain,
     goChannel,
     goHome,
     goNewMessage,
-    goProjects,
-    goPulse,
     goSettings,
-    goWorkflows,
     closeSettings,
     openSearchHit,
   } = useAppNavigation();
@@ -429,6 +425,9 @@ export function AppShell() {
     identityQuery.data?.pubkey,
     notificationSettings.settings.homeBadgeEnabled,
   );
+  // The Inbox destination now lives in the top chrome, so its unread
+  // count is published to the workspace shell instead of the sidebar.
+  usePublishInboxBadgeCount(homeBadgeCount + dueReminderBadge);
   const isNotifiedForThread = React.useCallback(
     (rootId: string) =>
       !mutedRootIds.has(rootId) &&
@@ -828,7 +827,6 @@ export function AppShell() {
                           currentPubkey={identityQuery.data?.pubkey}
                           errorMessage={channelsErrorMessage}
                           fallbackDisplayName={identityQuery.data?.displayName}
-                          homeBadgeCount={homeBadgeCount + dueReminderBadge}
                           addCommunityPrefill={addCommunityDialog.prefill}
                           isAddCommunityOpen={addCommunityDialog.open}
                           relayConnectionCard={relayConnectionCard}
@@ -875,8 +873,6 @@ export function AppShell() {
                               });
                             await goChannel(directMessage.id);
                           }}
-                          onSelectAgents={() => void goAgents()}
-                          onSelectBrain={() => void goBrain()}
                           onSelectChannel={(channelId) =>
                             void goChannel(channelId)
                           }
@@ -884,10 +880,7 @@ export function AppShell() {
                           searchChannels={channels}
                           searchFocusRequest={searchFocusRequest}
                           onSelectHome={() => void goHome()}
-                          onSelectProjects={() => void goProjects()}
-                          onSelectPulse={() => void goPulse()}
                           onSelectSettings={handleOpenSettings}
-                          onSelectWorkflows={() => void goWorkflows()}
                           onSetPresenceStatus={(status) =>
                             presenceSession.setStatus(status)
                           }

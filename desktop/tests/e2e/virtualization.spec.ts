@@ -49,6 +49,8 @@ test.describe("list virtualization", () => {
   }) => {
     await installMockBridge(page);
     await page.goto("/");
+    // Pulse moved under the sidebar's "More" overflow in the workspace shell.
+    await page.getByTestId("workspace-nav-more").click();
     await page.getByTestId("open-pulse-view").click();
 
     // The seeded feed overflows the viewport (30 notes), so the windowed list
