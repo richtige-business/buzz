@@ -17,9 +17,8 @@ export const records = [
   ["repo-private-inference-gpu-clusters", "Private inference GPU clusters", "/Users/lucrobuste/Code", "private-inference-network/gpu-clusters", "active"],
   ["repo-yt-to-skill", "YouTube to Skill", "/Users/lucrobuste/Code", "yt-to-skill", "active"],
   ["repo-website", "Website", "/Users/lucrobuste/Code", "website", "active"],
-  ["repo-buzz-runtime", "Deins runtime (Buzz)", "/Users/lucrobuste/Deins", "runtime", "active"],
+  ["repo-buzz-runtime", "Deins runtime (Buzz)", "/Users/lucrobuste/Desktop/Deins", "runtime", "active"],
   ["repo-agent-workspace-legacy", "Agent Workspace legacy", "/Users/lucrobuste/Code", "legacy/agent-workspace", "legacy", "reference-only"],
-  ["repo-big-brain-legacy", "Big Brain legacy", "/Users/lucrobuste/Code", "legacy/big-brain", "legacy", "reference-only"],
 ].map(([id, name, codeRoot, relativePath, status, usage]) => ({
   id,
   name,

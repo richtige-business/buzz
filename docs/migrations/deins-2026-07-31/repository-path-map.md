@@ -6,7 +6,7 @@ Cortex; physical working trees live under the roots below.
 
 | Repository | Canonical path | Lifecycle |
 | --- | --- | --- |
-| Buzz / Deins runtime | `/Users/lucrobuste/Deins/runtime` | active |
+| Buzz / Deins runtime | `/Users/lucrobuste/Desktop/Deins/runtime` | active |
 | AgentForge onboarding | `/Users/lucrobuste/Code/agentforge-onboarding` | active |
 | Agents Connect | `/Users/lucrobuste/Code/agents-connect` | active |
 | AWP Connect frontend move | `/Users/lucrobuste/Code/awp-connect-frontend-move` | active |
@@ -22,10 +22,7 @@ Cortex; physical working trees live under the roots below.
 | YouTube to Skill | `/Users/lucrobuste/Code/yt-to-skill` | active |
 | Website | `/Users/lucrobuste/Code/website` | active |
 | Agent Workspace | `/Users/lucrobuste/Code/legacy/agent-workspace` | legacy, reference-only |
-| Big Brain | `/Users/lucrobuste/Code/legacy/big-brain` | legacy, rollback archive |
 
 `/Users/lucrobuste/Desktop/Code` is a convenience symlink to
-`/Users/lucrobuste/Code`. All 17 registry paths resolve. Big Brain remains
-physically at `/Users/lucrobuste/Desktop/big-brain` as a non-authoritative
-rollback archive because macOS File Provider refused an atomic directory
-rename; `/Users/lucrobuste/Code/legacy/big-brain` links to it.
+`/Users/lucrobuste/Code`. The Big Brain rollback tree was removed after the
+canonical Cortex and Code trees passed final validation.

@@ -68,7 +68,8 @@ the canonical Cortex through repository registry notes.
 - Big Brain-only Knowledge entries: 414
 - Agent Workspace-only Knowledge entries: 41
 - Differing shared Knowledge entries: 168
-- Raw inventory location: `/Users/lucrobuste/Deins/.migration-evidence/preflight`
+- Current raw inventory location:
+  `/Users/lucrobuste/Desktop/Deins/.migration-evidence/preflight`
 
 The raw JSON evidence is intentionally not committed to Buzz because relative
 paths can themselves contain private information.

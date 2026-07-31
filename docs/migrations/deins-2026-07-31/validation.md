@@ -2,7 +2,7 @@
 
 ## Cortex
 
-- Canonical path resolves to `/Users/lucrobuste/Deins/cortex`.
+- Canonical path resolves to `/Users/lucrobuste/Desktop/Deins/cortex`.
 - 785 primary entries, 41 secondary-only paths, 168 alternate candidates, and
   168 ledger rows passed hash-based coverage validation.
 - 617 Markdown files are currently visible, including the reference-only
@@ -27,7 +27,8 @@
 - Ten main Git repositories passed `git fsck --no-dangling`.
 - Five linked worktrees had their absolute Git pointers repaired and now return
   a valid `git status`; their prior uncommitted changes remain present.
-- All 17 Cortex repository-registry paths resolve.
+- All 16 remaining Cortex repository-registry paths resolve. The obsolete Big
+  Brain rollback record was removed with the old app.
 
 ## Open quality finding
 
@@ -36,4 +37,3 @@ TypeScript declarations are missing for `three`, `OrbitControls.js`, and
 `RoomEnvironment.js`. This is unrelated to the filesystem/path migration; the
 complete JavaScript test suite passes. The concurrently edited Brain files were
 not modified as part of this migration.
-

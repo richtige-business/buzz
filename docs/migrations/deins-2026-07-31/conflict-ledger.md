@@ -1,6 +1,6 @@
 # Cortex consolidation ledger
 
-The canonical Knowledge Cortex was published at `/Users/lucrobuste/Deins/cortex`
+The canonical Knowledge Cortex was published at `/Users/lucrobuste/Desktop/Deins/cortex`
 on 2026-07-31. The operation was additive and neither source tree was deleted.
 
 ## Result
@@ -25,7 +25,7 @@ is reference-only and is not a second live Cortex.
 
 The private machine-readable ledger records primary, base, secondary, and
 result SHA-256 values without serializing file contents:
-`/Users/lucrobuste/Deins/.migration-evidence/cortex-merge-ledger-v2.json`.
+`/Users/lucrobuste/Desktop/Deins/.migration-evidence/cortex-merge-ledger-v2.json`.
 
 ## Validation
 
@@ -35,4 +35,3 @@ The published candidate passed the following coverage assertions:
 - 41 secondary-only paths validated;
 - 168 alternate candidates validated byte-for-byte;
 - 168 merge-ledger rows validated.
-
