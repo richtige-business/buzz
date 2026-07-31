@@ -30,7 +30,7 @@
 | Agent runtime | managed-agent types, persona events, `runtime.rs`, `buzz-acp` | Assigned Brain references, bounded retrieval, agent memory. |
 | Migration | Tauri Cortex commands and desktop import flow | Bring the current vault into the Cortex module registry safely. |
 
-## Deliverable 1: Cortex composition foundation
+## Task 1: Cortex composition foundation
 
 **Files:**
 - Create: `desktop/src/features/brain/lib/cortexModule.ts`
@@ -61,7 +61,7 @@ export function composeCortex(modules: readonly CortexModule[], mountedIds: read
 - [ ] Run focused composition, extraction, pipeline, and merge tests; then run `pnpm typecheck` and `pnpm check`.
 - [ ] Commit the independently working composition foundation with `git commit -s`.
 
-## Deliverable 2: Native Cortex source and migration adapters
+## Task 2: Native Cortex source and migration adapters
 
 **Files:**
 - Create: `desktop/src/features/brain/lib/cortexSources.ts`
@@ -78,7 +78,7 @@ export function composeCortex(modules: readonly CortexModule[], mountedIds: read
 - [ ] Run the Rust Cortex command tests plus desktop focused tests and quality gates.
 - [ ] Commit the importable personal Cortex module.
 
-## Deliverable 3: Buzz-themed Big Brain parity
+## Task 3: Buzz-themed Big Brain parity
 
 **Files:**
 - Create focused navigation, document, search, graph-preview, and view-switcher components under `desktop/src/features/brain/ui/`
@@ -95,7 +95,7 @@ export function composeCortex(modules: readonly CortexModule[], mountedIds: read
 - [ ] Verify keyboard navigation, selection persistence, and both light and dark themes manually in the desktop app; run desktop quality gates.
 - [ ] Commit the complete themed interaction parity as reviewable slices, never a monolithic port.
 
-## Deliverable 4: Scoped project, community, group, and channel Brains
+## Task 4: Scoped project, community, group, and channel Brains
 
 **Files:**
 - Modify: `crates/buzz-core/src/kind.rs`
@@ -112,7 +112,7 @@ export function composeCortex(modules: readonly CortexModule[], mountedIds: read
 - [ ] Run Rust unit tests, relay integration tests, desktop tests, typecheck, and Biome checks.
 - [ ] Commit relay/domain work separately from UI work.
 
-## Deliverable 5: Agent assignments, retrieval, and memory
+## Task 5: Agent assignments, retrieval, and memory
 
 **Files:**
 - Modify: `desktop/src-tauri/src/managed_agents/types.rs`
@@ -130,7 +130,7 @@ export function composeCortex(modules: readonly CortexModule[], mountedIds: read
 - [ ] Verify assignment edits, relay sync, and agent runtime restart behavior; run relevant Rust, desktop, and ACP tests.
 - [ ] Commit the agent-runtime integration separately.
 
-## Deliverable 6: Migration, end-to-end proof, and release
+## Task 6: Migration, end-to-end proof, and release
 
 **Files:**
 - Create: migration report UI and test fixtures under `desktop/src/features/brain/`
