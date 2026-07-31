@@ -5,6 +5,8 @@ import {
   readCortexFile,
   writeCortex,
 } from "@/features/brain/lib/editCortex";
+import { Button } from "@/shared/ui/button";
+import { Textarea } from "@/shared/ui/textarea";
 
 type Load =
   | { status: "loading" }
@@ -75,57 +77,46 @@ export function NodeEditorPanel({
   };
 
   return (
-    <aside className="flex h-full w-96 flex-col border-neutral-800 border-l bg-neutral-950">
-      <header className="flex items-center gap-2 border-neutral-800 border-b px-3 py-2">
-        <span
-          className="flex-1 truncate font-medium text-neutral-200 text-sm"
-          title={relPath}
-        >
+    <aside className="flex h-full w-96 flex-col border-border border-l bg-background text-foreground">
+      <header className="flex items-center gap-2 border-border border-b px-3 py-2">
+        <span className="flex-1 truncate font-medium text-sm" title={relPath}>
           {nodeId}
         </span>
-        <button
-          type="button"
-          className="rounded px-2 py-1 text-neutral-400 text-sm hover:bg-neutral-800 hover:text-neutral-100"
-          onClick={onClose}
-        >
+        <Button type="button" variant="ghost" size="xs" onClick={onClose}>
           Close
-        </button>
+        </Button>
       </header>
 
       {load.status === "loading" && (
-        <div className="grid flex-1 place-items-center text-neutral-400 text-sm">
+        <div className="grid flex-1 place-items-center text-muted-foreground text-sm">
           Loading…
         </div>
       )}
       {load.status === "error" && (
-        <div className="flex-1 px-3 py-3 text-neutral-400 text-sm">
+        <div className="flex-1 px-3 py-3 text-muted-foreground text-sm">
           {load.message}
         </div>
       )}
       {load.status === "ready" && (
         <>
-          <textarea
-            className="min-h-0 flex-1 resize-none bg-neutral-950 px-3 py-3 font-mono text-neutral-100 text-sm outline-none"
+          <Textarea
+            className="min-h-0 flex-1 resize-none rounded-none border-0 px-3 py-3 font-mono text-sm focus-visible:ring-0"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             spellCheck={false}
           />
-          <footer className="flex items-center justify-end gap-2 border-neutral-800 border-t px-3 py-2">
-            <button
-              type="button"
-              className="rounded px-3 py-1 text-neutral-400 text-sm hover:bg-neutral-800 hover:text-neutral-100"
-              onClick={onClose}
-            >
+          <footer className="flex items-center justify-end gap-2 border-border border-t px-3 py-2">
+            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="rounded bg-indigo-600 px-3 py-1 text-sm text-white hover:bg-indigo-500 disabled:opacity-50"
+              size="sm"
               onClick={onSave}
               disabled={saving || draft === load.content}
             >
               {saving ? "Saving…" : "Save"}
-            </button>
+            </Button>
           </footer>
         </>
       )}
