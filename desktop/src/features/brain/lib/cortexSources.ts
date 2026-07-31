@@ -18,6 +18,9 @@ export type CortexModuleUpdate = (module: CortexModule) => void;
 /** Callback for a live source reload that could not be completed. */
 export type CortexSourceError = (error: unknown) => void;
 
+/** Callback that receives the current module snapshots in source order. */
+export type CortexModulesUpdate = (modules: readonly CortexModule[]) => void;
+
 /** Source-agnostic load and live-update boundary for one Cortex module. */
 export interface CortexSource {
   /** Stable identity of the module produced by this source. */
@@ -27,6 +30,17 @@ export interface CortexSource {
   /** Subscribe to freshly loaded snapshots after source-specific changes. */
   subscribe(
     onUpdate: CortexModuleUpdate,
+    onError?: CortexSourceError,
+  ): Promise<() => void>;
+}
+
+/** Persistent module snapshots loaded and updated through Cortex sources. */
+export interface CortexRuntime {
+  /** Load the initial module snapshots. */
+  load(): Promise<CortexModule[]>;
+  /** Subscribe to recomposed snapshots after one source changes. */
+  subscribe(
+    onUpdate: CortexModulesUpdate,
     onError?: CortexSourceError,
   ): Promise<() => void>;
 }
@@ -105,4 +119,80 @@ export function createRelayCortexSource(
     subscribe: (onUpdate, onError = () => {}) =>
       dependencies.subscribe(() => reloadSource(load, onUpdate, onError)),
   };
+}
+
+/**
+ * Keep current module snapshots while source adapters reload independently.
+ *
+ * Optional source failures are omitted during initial loading and ignored
+ * during subscription, preserving local-only operation when the relay is down.
+ */
+export function createCortexRuntime(
+  sources: readonly CortexSource[],
+  optionalModuleIds: readonly CortexModuleId[] = [],
+): CortexRuntime {
+  const optionalIds = new Set(optionalModuleIds);
+  const modulesBySourceId = new Map<CortexModuleId, CortexModule>();
+  const snapshot = (): CortexModule[] =>
+    sources.flatMap((source) => {
+      const module = modulesBySourceId.get(source.moduleId);
+      return module ? [module] : [];
+    });
+
+  return {
+    async load() {
+      const loaded = await Promise.all(
+        sources.map(async (source) => {
+          try {
+            return { source, module: await source.load() };
+          } catch (error) {
+            if (optionalIds.has(source.moduleId)) {
+              return { source, module: null };
+            }
+            throw error;
+          }
+        }),
+      );
+      modulesBySourceId.clear();
+      for (const { source, module } of loaded) {
+        if (module) modulesBySourceId.set(source.moduleId, module);
+      }
+      return snapshot();
+    },
+    async subscribe(onUpdate, onError = () => {}) {
+      const unsubscribe: Array<() => void> = [];
+      try {
+        for (const source of sources) {
+          try {
+            const stop = await source.subscribe(
+              (module) => {
+                modulesBySourceId.set(source.moduleId, module);
+                onUpdate(snapshot());
+              },
+              (error) => {
+                if (!optionalIds.has(source.moduleId)) onError(error);
+              },
+            );
+            unsubscribe.push(stop);
+          } catch (error) {
+            if (!optionalIds.has(source.moduleId)) throw error;
+          }
+        }
+      } catch (error) {
+        for (const stop of unsubscribe) stop();
+        throw error;
+      }
+      return () => {
+        for (const stop of unsubscribe) stop();
+      };
+    },
+  };
+}
+
+/** Create the production local-plus-relay Cortex runtime for one vault path. */
+export function createBrainCortexRuntime(path: string): CortexRuntime {
+  return createCortexRuntime(
+    [createLocalCortexSource(path), createRelayCortexSource()],
+    [RELAY_CORTEX_MODULE_ID],
+  );
 }

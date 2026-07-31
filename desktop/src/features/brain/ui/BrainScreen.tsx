@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   type BrainGraph,
-  loadBrainGraph,
+  buildBrainGraphFromModules,
 } from "@/features/brain/lib/buildBrainGraph";
+import type { CortexModule } from "@/features/brain/lib/cortexModule";
 import { getCortexPath, setCortexPath } from "@/features/brain/lib/cortexPath";
-import { subscribeRelayBrain } from "@/features/brain/lib/subscribeRelayBrain";
-import {
-  onCortexChanged,
-  startCortexWatch,
-} from "@/features/brain/lib/watchCortex";
+import { createBrainCortexRuntime } from "@/features/brain/lib/cortexSources";
 import { BrainGraphFlow } from "./BrainGraphFlow";
 import { NodeEditorPanel } from "./NodeEditorPanel";
 
@@ -18,52 +15,69 @@ type State =
   | { status: "error"; message: string }
   | { status: "ready"; data: BrainGraph };
 
+type ActiveCortexSource = {
+  path: string;
+  revision: number;
+};
+
+function createRuntime(source: ActiveCortexSource) {
+  return createBrainCortexRuntime(source.path);
+}
+
 /**
- * The Brain view: the Cortex vault rendered as a facet graph. Local source for
- * now (dual-source with the relay is a later increment).
+ * The Brain view: local and relay Cortex modules rendered as a facet graph.
  */
 export function BrainScreen() {
   const [path, setPath] = useState(getCortexPath);
+  const [activeSource, setActiveSource] = useState<ActiveCortexSource>(() => ({
+    path: getCortexPath(),
+    revision: 0,
+  }));
   const [state, setState] = useState<State>({ status: "loading" });
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
 
-  const load = useCallback((vaultPath: string) => {
-    setState({ status: "loading" });
-    loadBrainGraph(vaultPath)
-      .then((data) => setState({ status: "ready", data }))
-      .catch((error: unknown) =>
-        setState({
-          status: "error",
-          message: error instanceof Error ? error.message : String(error),
-        }),
-      );
-  }, []);
-
-  // Live: load once, then reload on change from BOTH sources — the local vault
-  // (Rust filesystem watch) and the relay (live subscription). A shared debounce
-  // collapses bursts (and the two sources firing together) into one reload.
   useEffect(() => {
-    const vaultPath = getCortexPath();
-    load(vaultPath);
-    void startCortexWatch(vaultPath).catch(() => {});
+    const runtime = createRuntime(activeSource);
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleReload = () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => load(vaultPath), 300);
+    const showError = (error: unknown) => {
+      if (disposed) return;
+      setState({
+        status: "error",
+        message: error instanceof Error ? error.message : String(error),
+      });
     };
-    const unlistenFs = onCortexChanged(scheduleReload);
-    const unsubRelay = subscribeRelayBrain(scheduleReload);
+    const publish = (modules: readonly CortexModule[]) => {
+      if (disposed) return;
+      setState({
+        status: "ready",
+        data: buildBrainGraphFromModules(modules),
+      });
+    };
+
+    setState({ status: "loading" });
+    void (async () => {
+      const modules = await runtime.load();
+      if (disposed) return;
+      publish(modules);
+      const stop = await runtime.subscribe(publish, showError);
+      if (disposed) stop();
+      else unsubscribe = stop;
+    })().catch(showError);
+
     return () => {
-      if (timer) clearTimeout(timer);
-      void unlistenFs.then((off) => off()).catch(() => {});
-      void unsubRelay.then((off) => off()).catch(() => {});
+      disposed = true;
+      unsubscribe?.();
     };
-  }, [load]);
+  }, [activeSource]);
 
   const onReload = () => {
     setCortexPath(path);
-    load(path);
+    setActiveSource((source) => ({
+      path,
+      revision: source.revision + 1,
+    }));
   };
 
   return (
@@ -123,7 +137,7 @@ export function BrainScreen() {
               </div>
               {editingNodeId && (
                 <NodeEditorPanel
-                  vaultPath={getCortexPath()}
+                  vaultPath={activeSource.path}
                   nodeId={editingNodeId}
                   onClose={() => setEditingNodeId(null)}
                 />

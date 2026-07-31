@@ -7,6 +7,7 @@ import {
 } from "./cortexImport.ts";
 import {
   RELAY_CORTEX_MODULE_ID,
+  createCortexRuntime,
   createLocalCortexSource,
   createRelayCortexSource,
 } from "./cortexSources.ts";
@@ -48,12 +49,12 @@ test("wraps existing relay files in a stable module without changing content", a
   assert.equal(module.files[0].content, preservedContent);
 });
 
-test("a live update reloads only the affected module", async () => {
+test("the runtime reloads only the affected source and preserves the other module", async () => {
   let localChange = () => {};
   let relayChange = () => {};
   let localLoads = 0;
   let relayLoads = 0;
-  const updates = [];
+  const snapshots = [];
 
   const local = createLocalCortexSource("/vault", {
     importModule: async () => {
@@ -64,7 +65,7 @@ test("a live update reloads only the affected module", async () => {
         parentId: null,
         source: "local",
         visibility: "private",
-        files: [{ path: "local.md", content: preservedContent }],
+        files: [{ path: "local.md", content: `local-${localLoads}` }],
       };
     },
     startWatch: async () => {},
@@ -76,30 +77,36 @@ test("a live update reloads only the affected module", async () => {
   const relay = createRelayCortexSource({
     readFiles: async () => {
       relayLoads += 1;
-      return [{ path: "relay.md", content: preservedContent }];
+      return [{ path: "relay.md", content: `relay-${relayLoads}` }];
     },
     subscribe: async (callback) => {
       relayChange = callback;
       return () => {};
     },
   });
+  const runtime = createCortexRuntime([local, relay], [RELAY_CORTEX_MODULE_ID]);
 
-  await local.subscribe((module) => updates.push(module.id));
-  await relay.subscribe((module) => updates.push(module.id));
+  assert.deepEqual(
+    (await runtime.load()).map((module) => module.files[0].content),
+    ["local-1", "relay-1"],
+  );
+  await runtime.subscribe((modules) =>
+    snapshots.push(modules.map((module) => module.files[0].content)),
+  );
   localChange();
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.equal(localLoads, 1);
-  assert.equal(relayLoads, 0);
-  assert.deepEqual(updates, [PERSONAL_CORTEX_MODULE_ID]);
+  assert.equal(localLoads, 2);
+  assert.equal(relayLoads, 1);
+  assert.deepEqual(snapshots, [["local-2", "relay-1"]]);
 
   relayChange();
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.equal(localLoads, 1);
-  assert.equal(relayLoads, 1);
-  assert.deepEqual(updates, [
-    PERSONAL_CORTEX_MODULE_ID,
-    RELAY_CORTEX_MODULE_ID,
+  assert.equal(localLoads, 2);
+  assert.equal(relayLoads, 2);
+  assert.deepEqual(snapshots, [
+    ["local-2", "relay-1"],
+    ["local-2", "relay-2"],
   ]);
 });

@@ -14,11 +14,9 @@ import {
   layout,
 } from "@/features/brain/engine";
 import { composeCortex } from "./cortexComposition.ts";
+import type { CortexModule } from "./cortexModule.ts";
 import { getCortexPath } from "./cortexPath.ts";
-import {
-  createLocalCortexSource,
-  createRelayCortexSource,
-} from "./cortexSources.ts";
+import { createBrainCortexRuntime } from "./cortexSources.ts";
 
 export interface BrainGraph {
   graph: Graph;
@@ -31,6 +29,18 @@ export function buildBrainGraph(corpus: readonly CortexFile[]): BrainGraph {
   return { graph, layout: layout(graph) };
 }
 
+/** Compose current Cortex module snapshots and derive their laid-out graph. */
+export function buildBrainGraphFromModules(
+  modules: readonly CortexModule[],
+): BrainGraph {
+  return buildBrainGraph(
+    composeCortex(
+      modules,
+      modules.map((module) => module.id),
+    ),
+  );
+}
+
 /**
  * Derive a graph from a composed corpus, or load the legacy local and relay
  * sources through their adapter. The relay half is best-effort, so a relay error
@@ -41,17 +51,6 @@ export async function loadBrainGraph(
 ): Promise<BrainGraph> {
   if (typeof corpusOrPath !== "string") return buildBrainGraph(corpusOrPath);
 
-  const localSource = createLocalCortexSource(corpusOrPath);
-  const relaySource = createRelayCortexSource();
-  const [local, relay] = await Promise.all([
-    localSource.load(),
-    relaySource.load().catch(() => null),
-  ]);
-  const modules = relay === null ? [local] : [local, relay];
-  return buildBrainGraph(
-    composeCortex(
-      modules,
-      modules.map((module) => module.id),
-    ),
-  );
+  const runtime = createBrainCortexRuntime(corpusOrPath);
+  return buildBrainGraphFromModules(await runtime.load());
 }
