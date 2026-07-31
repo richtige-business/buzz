@@ -15,7 +15,7 @@ import {
   useEdgesState,
   useNodesState,
 } from "@xyflow/react";
-import { FileText, Search, X } from "lucide-react";
+import { Search } from "lucide-react";
 import {
   createContext,
   type CSSProperties,
@@ -37,6 +37,16 @@ import type {
   BigBrainFile,
   BigBrainGraphNode,
 } from "./bigBrainProjection.ts";
+import {
+  BigBrainPreviewPanel,
+  buildBigBrainPreview,
+} from "./bigBrainPreview.tsx";
+
+export {
+  buildBigBrainPreview,
+  resolveGraphWikiLink,
+  wikiLinksToMarkdown,
+} from "./bigBrainPreview.tsx";
 
 export type BigBrainGraphProps = {
   corpus: BigBrainCorpus;
@@ -62,6 +72,7 @@ export type BigBrainNodeData = Record<string, unknown> & {
   brain: boolean;
   subBrain: boolean;
   showDendrites: boolean;
+  labelVisible: true;
   dimmed: boolean;
   highlighted: boolean;
   hovered: boolean;
@@ -77,6 +88,7 @@ export type BigBrainEdgeData = Record<string, unknown> & {
   unresolved: boolean;
   brainMap: boolean;
   brainAnchor: boolean;
+  searchMatch: boolean;
 };
 
 type BigBrainFlowNode = FlowNode<BigBrainNodeData, "bigBrainWiki">;
@@ -126,6 +138,41 @@ function owningHubIds(
     if (edge.brainAnchor && nodeIds.has(edge.target)) owners.add(edge.source);
   }
   return owners;
+}
+
+/** Map a graph node back to the projection scope shared with the sidebar. */
+export function getBigBrainNodeScopeId(
+  corpus: BigBrainCorpus,
+  nodeId: string,
+): string | null {
+  const node = corpus.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node || node.brain) return null;
+  if (node.id.startsWith("brain:vault:") && node.vaultId) {
+    return (
+      corpus.scopes.find(
+        (scope) => scope.type === "vault" && scope.vaultId === node.vaultId,
+      )?.id ?? null
+    );
+  }
+  if (node.id.startsWith("subbrain:") && node.vaultId) {
+    const prefix = `subbrain:${node.vaultId}:`;
+    const folderPath = node.id.startsWith(prefix)
+      ? node.id.slice(prefix.length)
+      : null;
+    return (
+      corpus.scopes.find(
+        (scope) =>
+          scope.type === "folder" &&
+          scope.vaultId === node.vaultId &&
+          scope.folderPath === folderPath,
+      )?.id ?? null
+    );
+  }
+  return (
+    corpus.scopes.find(
+      (scope) => scope.type === "file" && scope.nodeIds.includes(nodeId),
+    )?.id ?? null
+  );
 }
 
 /** Reproduces Big Brain's node/scope/preview focus precedence. */
@@ -297,6 +344,7 @@ export function buildBigBrainFlowNodes(
           brain: Boolean(node.brain),
           subBrain: Boolean(node.subBrain),
           showDendrites: !node.brain && !node.subBrain && !node.unresolved,
+          labelVisible: true,
           dimmed: focus.dimmedIds.has(node.id) || searchDim,
           highlighted: focus.focusedIds.has(node.id),
           hovered: focus.hoveredNodeId === node.id,
@@ -318,6 +366,7 @@ export function buildBigBrainFlowEdges(
   corpus: BigBrainCorpus,
   layout: BigBrainLayout,
   focus: BigBrainFocusState,
+  state: Pick<RenderState, "searchMatchIds"> = {},
 ): BigBrainFlowEdge[] {
   return corpus.edges.flatMap((edge) => {
     const source = layout.nodes.get(edge.source);
@@ -331,6 +380,12 @@ export function buildBigBrainFlowEdges(
     const highlighted = focus.hoveredNodeId
       ? bothFocused && directlyConnected
       : bothFocused;
+    const searchActive =
+      state.searchMatchIds !== null && state.searchMatchIds !== undefined;
+    const searchMatch = Boolean(
+      state.searchMatchIds?.has(edge.source) ||
+        state.searchMatchIds?.has(edge.target),
+    );
     return [
       {
         id: edge.id,
@@ -340,10 +395,13 @@ export function buildBigBrainFlowEdges(
         data: {
           path: createSynapsePath(source.x, source.y, target.x, target.y),
           highlighted,
-          dimmed: focus.focusedIds.size > 0 && !highlighted,
+          dimmed:
+            (focus.focusedIds.size > 0 && !highlighted) ||
+            (searchActive && !searchMatch),
           unresolved: Boolean(edge.unresolved),
           brainMap: edge.kind === "brain-map",
           brainAnchor: Boolean(edge.brainAnchor),
+          searchMatch,
         },
       },
     ];
@@ -440,16 +498,14 @@ function BigBrainWikiNode({ id, data }: NodeProps<BigBrainFlowNode>) {
               : undefined,
         }}
       />
-      {data.important || active || selected ? (
-        <span
-          className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-border/80 bg-background/95 px-2 py-0.5 text-xs font-semibold text-foreground shadow-sm"
-          style={{
-            transform: `translate(-50%, ${data.radius + 7}px)`,
-          }}
-        >
-          {data.title}
-        </span>
-      ) : null}
+      <span
+        className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-border/80 bg-background/95 px-2 py-0.5 text-xs font-semibold text-foreground shadow-sm"
+        style={{
+          transform: `translate(-50%, ${data.radius + 7}px)`,
+        }}
+      >
+        {data.title}
+      </span>
     </div>
   );
 }
@@ -478,14 +534,24 @@ function BigBrainWikiEdge({
       ? bothFocused && directlyConnected
       : bothFocused
     : Boolean(data?.highlighted);
+  const searchActive = context?.searchMatchIds !== null;
+  const searchMatch = context
+    ? Boolean(
+        context.searchMatchIds?.has(source) ||
+          context.searchMatchIds?.has(target),
+      )
+    : Boolean(data?.searchMatch);
   const dimmed = context
-    ? context.focus.focusedIds.size > 0 && !highlighted
+    ? (context.focus.focusedIds.size > 0 && !highlighted) ||
+      (searchActive && !searchMatch)
     : Boolean(data?.dimmed);
   const stroke = data?.unresolved
     ? "hsl(var(--muted-foreground) / 0.32)"
     : highlighted
       ? "hsl(var(--primary) / 0.64)"
-      : "hsl(var(--foreground) / 0.18)";
+      : searchMatch
+        ? "hsl(var(--primary) / 0.38)"
+        : "hsl(var(--foreground) / 0.18)";
   return (
     <>
       <BaseEdge
@@ -493,7 +559,7 @@ function BigBrainWikiEdge({
         path={path}
         style={{
           stroke,
-          strokeWidth: highlighted ? 1.6 : 1,
+          strokeWidth: highlighted ? 1.6 : searchMatch ? 1.2 : 1,
           opacity: dimmed ? 0.14 : 1,
           filter: highlighted
             ? "drop-shadow(0 0 3px hsl(var(--primary) / 0.62))"
@@ -528,50 +594,6 @@ function BigBrainWikiEdge({
 const nodeTypes = { bigBrainWiki: BigBrainWikiNode };
 const edgeTypes = { bigBrainWiki: BigBrainWikiEdge };
 
-function PreviewPanel({
-  file,
-  onClose,
-  onOpen,
-}: {
-  file: BigBrainFile;
-  onClose: () => void;
-  onOpen: () => void;
-}) {
-  return (
-    <aside className="absolute inset-y-4 right-4 z-20 flex w-[min(24rem,38vw)] flex-col overflow-hidden rounded-xl border border-border bg-background/95 text-foreground shadow-xl backdrop-blur">
-      <div className="flex items-start gap-3 border-b border-border px-4 py-3">
-        <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold">
-            {file.name.replace(/\.md$/i, "")}
-          </h3>
-          <p className="truncate text-xs text-muted-foreground">{file.path}</p>
-        </div>
-        <button
-          type="button"
-          className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-          onClick={onClose}
-          aria-label="Close preview"
-        >
-          <X className="size-4" />
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap px-4 py-3 text-sm leading-relaxed text-foreground/90">
-        {file.body.trim() || file.content.trim()}
-      </div>
-      <div className="border-t border-border p-3">
-        <button
-          type="button"
-          className="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          onClick={onOpen}
-        >
-          Open document
-        </button>
-      </div>
-    </aside>
-  );
-}
-
 export function BigBrainGraph({
   corpus,
   selectedDocumentId = null,
@@ -582,9 +604,7 @@ export function BigBrainGraph({
 }: BigBrainGraphProps) {
   const layout = useMemo(() => computeBigBrainLayout(corpus), [corpus]);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
-  const [previewDocumentId, setPreviewDocumentId] = useState<string | null>(
-    null,
-  );
+  const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const flow = useRef<ReactFlowInstance<
     BigBrainFlowNode,
@@ -596,7 +616,9 @@ export function BigBrainGraph({
   );
   const searchMatchIds = useMemo(
     () =>
-      searchQuery.trim() ? new Set(results.map((result) => result.id)) : null,
+      searchQuery.trim() && results.length > 0
+        ? new Set(results.map((result) => result.id))
+        : null,
     [results, searchQuery],
   );
   const focus = useMemo(
@@ -604,9 +626,9 @@ export function BigBrainGraph({
       resolveBigBrainFocus(corpus, {
         hoveredNodeId,
         hoverScopeId,
-        previewDocumentId,
+        previewDocumentId: previewNodeId,
       }),
-    [corpus, hoveredNodeId, hoverScopeId, previewDocumentId],
+    [corpus, hoveredNodeId, hoverScopeId, previewNodeId],
   );
   const baseNodes = useMemo(
     () => buildBigBrainFlowNodes(corpus, layout, EMPTY_FOCUS),
@@ -642,25 +664,27 @@ export function BigBrainGraph({
     };
   }, [graphRevision]);
 
-  const previewFile = useMemo(
-    () => corpus.files.find((file) => file.id === previewDocumentId) ?? null,
-    [corpus.files, previewDocumentId],
+  const previewModel = useMemo(
+    () => buildBigBrainPreview(corpus, previewNodeId),
+    [corpus, previewNodeId],
   );
   const preview = useCallback(
     (id: string | null) => {
-      setPreviewDocumentId(id);
-      onDocumentPreview?.(id);
+      setPreviewNodeId(id);
+      onDocumentPreview?.(
+        id && corpus.files.some((file) => file.id === id) ? id : null,
+      );
     },
-    [onDocumentPreview],
+    [corpus.files, onDocumentPreview],
   );
   const renderContext = useMemo<GraphRenderContextValue>(
     () => ({
       focus,
       selectedDocumentId,
-      previewDocumentId,
+      previewDocumentId: previewNodeId,
       searchMatchIds,
     }),
-    [focus, previewDocumentId, searchMatchIds, selectedDocumentId],
+    [focus, previewNodeId, searchMatchIds, selectedDocumentId],
   );
 
   return (
@@ -715,7 +739,7 @@ export function BigBrainGraph({
           onEdgesChange={onEdgesChange}
           onNodeMouseEnter={(_, node) => {
             setHoveredNodeId(node.id);
-            onHoverScope?.(node.id);
+            onHoverScope?.(getBigBrainNodeScopeId(corpus, node.id));
           }}
           onNodeMouseLeave={() => {
             setHoveredNodeId(null);
@@ -746,11 +770,13 @@ export function BigBrainGraph({
           <Background gap={32} color="hsl(var(--border) / 0.55)" />
           <Controls showInteractive={false} />
         </ReactFlow>
-        {previewFile ? (
-          <PreviewPanel
-            file={previewFile}
+        {previewModel ? (
+          <BigBrainPreviewPanel
+            preview={previewModel}
+            corpus={corpus}
             onClose={() => preview(null)}
-            onOpen={() => onDocumentSelect?.(previewFile.id)}
+            onPreview={(id) => preview(id)}
+            onOpenDocument={(id) => onDocumentSelect?.(id)}
           />
         ) : null}
       </div>

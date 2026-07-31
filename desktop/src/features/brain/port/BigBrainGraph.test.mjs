@@ -2,15 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  buildBigBrainPreview,
   buildBigBrainFlowEdges,
   buildBigBrainFlowNodes,
+  getBigBrainNodeScopeId,
   resolveBigBrainFocus,
+  resolveGraphWikiLink,
   searchBigBrainCorpus,
+  wikiLinksToMarkdown,
 } from "./BigBrainGraph.tsx";
 import { computeBigBrainLayout } from "./bigBrainLayout.ts";
 import { BIG_BRAIN_ROOT_NODE_ID } from "./bigBrainProjection.ts";
 
 const vaultId = "personal-cortex";
+const cortexVaultNodeId = `brain:vault:${vaultId}`;
 const cortexId = `subbrain:${vaultId}:cortex`;
 const agentsId = `subbrain:${vaultId}:cortex/agents`;
 const projectsId = `subbrain:${vaultId}:cortex/projects`;
@@ -64,6 +69,15 @@ function corpus() {
         brain: true,
       },
       {
+        id: cortexVaultNodeId,
+        title: "Cortex Brain",
+        path: `brain://${vaultId}`,
+        weight: 1,
+        vaultId,
+        moduleId: vaultId,
+        subBrain: true,
+      },
+      {
         id: cortexId,
         title: "Cortex",
         path: `brain://${vaultId}/cortex`,
@@ -109,8 +123,14 @@ function corpus() {
     ],
     edges: [
       {
-        id: `brain-map:${BIG_BRAIN_ROOT_NODE_ID}->${cortexId}`,
+        id: `brain-map:${BIG_BRAIN_ROOT_NODE_ID}->${cortexVaultNodeId}`,
         source: BIG_BRAIN_ROOT_NODE_ID,
+        target: cortexVaultNodeId,
+        kind: "brain-map",
+      },
+      {
+        id: `brain-map:${cortexVaultNodeId}->${cortexId}`,
+        source: cortexVaultNodeId,
         target: cortexId,
         kind: "brain-map",
       },
@@ -160,7 +180,7 @@ function corpus() {
   };
 }
 
-test("fixes Big Brain at the origin and clusters nested Sub-Brains around their parent", () => {
+test("pins Big Brain and the Cortex vault together and pins its Sub-Brain on the original first ring", () => {
   const layout = computeBigBrainLayout(corpus());
   assert.deepEqual(layout.nodes.get(BIG_BRAIN_ROOT_NODE_ID), {
     ...layout.nodes.get(BIG_BRAIN_ROOT_NODE_ID),
@@ -168,53 +188,57 @@ test("fixes Big Brain at the origin and clusters nested Sub-Brains around their 
     y: 0,
   });
 
+  const cortexVault = layout.nodes.get(cortexVaultNodeId);
   const cortex = layout.nodes.get(cortexId);
   const agents = layout.nodes.get(agentsId);
   const projects = layout.nodes.get(projectsId);
-  assert.ok(cortex && agents && projects);
-  const distance = (left, right) =>
-    Math.hypot(left.x - right.x, left.y - right.y);
-  const root = layout.nodes.get(BIG_BRAIN_ROOT_NODE_ID);
-  assert.ok(root);
-  assert.ok(
-    distance(agents, cortex) < distance(agents, root),
-    JSON.stringify({ root, cortex, agents, projects }),
+  assert.ok(cortexVault && cortex && agents && projects);
+  assert.deepEqual({ x: cortexVault.x, y: cortexVault.y }, { x: 0, y: 0 });
+  assert.equal(Math.round(Math.hypot(cortex.x, cortex.y)), 620);
+  assert.equal(
+    Math.round(Math.hypot(agents.x - cortex.x, agents.y - cortex.y)),
+    341,
   );
-  assert.ok(
-    distance(projects, cortex) < distance(projects, root),
-    JSON.stringify({ root, cortex, agents, projects }),
+  assert.equal(
+    Math.round(Math.hypot(projects.x - cortex.x, projects.y - cortex.y)),
+    341,
   );
 });
 
-test("uses an organic hierarchy instead of a concentric ring", () => {
+test("pins nested Sub-Brains around their parent with the original recursive radial placement", () => {
   const value = corpus();
-  const extraNodes = ["archive", "research"].map((name) => ({
-    id: `subbrain:${vaultId}:${name}`,
-    title: `${name} Brain`,
-    path: `brain://${vaultId}/${name}`,
-    weight: 1,
-    vaultId,
-    moduleId: vaultId,
-    subBrain: true,
-  }));
-  const extraEdges = extraNodes.map((node) => ({
-    id: `brain-map:${BIG_BRAIN_ROOT_NODE_ID}->${node.id}`,
-    source: BIG_BRAIN_ROOT_NODE_ID,
-    target: node.id,
-    kind: "brain-map",
-  }));
+  const nestedId = `subbrain:${vaultId}:cortex/agents/runtime`;
   const layout = computeBigBrainLayout({
     ...value,
-    nodes: [...value.nodes, ...extraNodes],
-    edges: [...value.edges, ...extraEdges],
+    nodes: [
+      ...value.nodes,
+      {
+        id: nestedId,
+        title: "Runtime Brain",
+        path: `brain://${vaultId}/cortex/agents/runtime`,
+        weight: 1,
+        vaultId,
+        moduleId: vaultId,
+        subBrain: true,
+      },
+    ],
+    edges: [
+      ...value.edges,
+      {
+        id: `brain-map:${agentsId}->${nestedId}`,
+        source: agentsId,
+        target: nestedId,
+        kind: "brain-map",
+      },
+    ],
   });
-  const rootChildren = [cortexId, ...extraNodes.map((node) => node.id)];
-  const radii = rootChildren.map((id) => {
-    const node = layout.nodes.get(id);
-    assert.ok(node);
-    return Math.round(Math.hypot(node.x, node.y));
-  });
-  assert.ok(new Set(radii).size > 1);
+  const agents = layout.nodes.get(agentsId);
+  const nested = layout.nodes.get(nestedId);
+  assert.ok(agents && nested);
+  assert.equal(
+    Math.round(Math.hypot(nested.x - agents.x, nested.y - agents.y)),
+    240,
+  );
 });
 
 test("scope focus retains its Sub-Brain and dims unrelated nodes", () => {
@@ -241,6 +265,11 @@ test("node hover highlights direct relations and graph presentation stays neuron
   assert.equal(agentNode?.type, "bigBrainWiki");
   assert.equal(agentNode?.data.showDendrites, true);
   assert.equal(agentNode?.data.dimmed, false);
+  assert.equal(agentNode?.data.labelVisible, true);
+  assert.equal(
+    nodes.every((node) => node.data.labelVisible === true),
+    true,
+  );
 
   const edges = buildBigBrainFlowEdges(value, layout, focus);
   const synapse = edges.find(
@@ -249,6 +278,117 @@ test("node hover highlights direct relations and graph presentation stays neuron
   assert.equal(synapse?.type, "bigBrainWiki");
   assert.match(synapse?.data?.path ?? "", /^M.+Q.+$/);
   assert.equal(synapse?.data?.highlighted, true);
+});
+
+test("search highlights incident edges and dims only unrelated edges", () => {
+  const value = corpus();
+  const layout = computeBigBrainLayout(value);
+  const edges = buildBigBrainFlowEdges(
+    value,
+    layout,
+    resolveBigBrainFocus(value),
+    {
+      searchMatchIds: new Set([agentFileId]),
+    },
+  );
+  const wikiEdge = edges.find(
+    (edge) => edge.source === agentFileId && edge.target === projectFileId,
+  );
+  const unrelated = edges.find(
+    (edge) => edge.source === projectsId && edge.target === projectFileId,
+  );
+  assert.equal(wikiEdge?.data?.searchMatch, true);
+  assert.equal(wikiEdge?.data?.dimmed, false);
+  assert.equal(unrelated?.data?.searchMatch, false);
+  assert.equal(unrelated?.data?.dimmed, true);
+});
+
+test("maps graph hover nodes to projection scope ids shared with the sidebar", () => {
+  const value = corpus();
+  value.scopes.push(
+    {
+      id: `folder:${vaultId}:cortex/projects`,
+      type: "folder",
+      vaultId,
+      moduleId: vaultId,
+      folderPath: "cortex/projects",
+      nodeIds: [projectFileId],
+    },
+    {
+      id: `file:${agentFileId}`,
+      type: "file",
+      vaultId,
+      moduleId: vaultId,
+      folderPath: "cortex/agents",
+      nodeIds: [agentFileId],
+    },
+  );
+  assert.equal(
+    getBigBrainNodeScopeId(value, agentsId),
+    `folder:${vaultId}:cortex/agents`,
+  );
+  assert.equal(
+    getBigBrainNodeScopeId(value, agentFileId),
+    `file:${agentFileId}`,
+  );
+  assert.equal(getBigBrainNodeScopeId(value, BIG_BRAIN_ROOT_NODE_ID), null);
+});
+
+test("ports GraphPreviewPanel frontmatter, Markdown/GFM, and wiki navigation", () => {
+  const value = corpus();
+  value.files[0] = {
+    ...value.files[0],
+    content:
+      "---\nstatus: active\ntags: [memory, agent]\nupdated_by_name: Bot\n---\n# Memory Keeper\n\n- [x] Ready\n\n[[buzz|Buzz project]]",
+    body: "# Memory Keeper\n\n- [x] Ready\n\n[[buzz|Buzz project]]",
+    frontmatter: {
+      status: "active",
+      tags: ["memory", "agent"],
+      updated_by_name: "Bot",
+    },
+  };
+  const preview = buildBigBrainPreview(value, agentFileId);
+  assert.equal(preview?.kind, "document");
+  assert.deepEqual(preview?.properties, [
+    { key: "status", value: "active" },
+    { key: "tags", value: "memory, agent" },
+  ]);
+  assert.match(preview?.markdown ?? "", /\[Buzz project\]\(wiki:buzz\)/);
+  assert.equal(resolveGraphWikiLink("buzz", value.files), projectFileId);
+  assert.equal(
+    wikiLinksToMarkdown("See [[buzz#status|the project]]."),
+    "See [the project](wiki:buzz).",
+  );
+});
+
+test("Big Brain and Sub-Brain nodes resolve to their original panel equivalents", () => {
+  const value = corpus();
+  value.folders = [
+    {
+      id: `folder:${vaultId}:cortex/agents`,
+      name: "agents",
+      path: "cortex/agents",
+      vaultId,
+      parentId: `folder:${vaultId}:cortex`,
+      fileIds: [agentFileId],
+      folderIds: [],
+      moduleIds: [vaultId],
+      isSubBrain: true,
+      anchorFileId: agentFileId,
+    },
+  ];
+  const map = buildBigBrainPreview(value, BIG_BRAIN_ROOT_NODE_ID);
+  assert.equal(map?.kind, "brain-map");
+  assert.equal(map?.title, "Big Brain");
+  assert.equal(
+    map?.brains.some((brain) => brain.nodeId === cortexVaultNodeId),
+    true,
+  );
+
+  const subBrain = buildBigBrainPreview(value, agentsId);
+  assert.equal(subBrain?.kind, "sub-brain");
+  assert.equal(subBrain?.title, "Agents Brain");
+  assert.equal(subBrain?.homeFileId, agentFileId);
 });
 
 test("search matches titles, paths, and content for preview selection", () => {

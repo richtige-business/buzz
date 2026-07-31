@@ -49,116 +49,149 @@ interface SimulationLink extends SimulationLinkDatum<SimulationNode> {
 
 const layoutCache = new WeakMap<BigBrainCorpus, BigBrainLayout>();
 
-function isBrainHub(node: BigBrainGraphNode | undefined): boolean {
-  return Boolean(node?.brain || node?.subBrain);
+function isSubBrainNode(id: string): boolean {
+  return id.startsWith("subbrain:");
+}
+
+function isVaultNode(id: string): boolean {
+  return id.startsWith("brain:vault:");
 }
 
 /**
- * Source-faithful Big Brain force layout.
- *
- * Brain-map links define the hierarchy, anchor links pull documents into their
- * owning Sub-Brain, and wiki links keep related neurons close. The expensive
- * simulation is bounded and cached by the immutable projected corpus.
+ * The original app co-locates its synthetic Cortex vault with Big Brain. Buzz
+ * projects Cortex from native modules, so identify that same semantic hub by
+ * title/path rather than by the legacy synthetic `sb-vault` id.
  */
+function isCortexHub(node: BigBrainGraphNode): boolean {
+  if (!node.subBrain || !isVaultNode(node.id)) return false;
+  const title = node.title
+    .toLocaleLowerCase()
+    .replace(/\s+brain$/, "")
+    .trim();
+  const pathTail = node.path
+    .replace(/^brain:\/\//, "")
+    .split("/")
+    .filter(Boolean)
+    .at(-1)
+    ?.toLocaleLowerCase();
+  return (
+    title === "cortex" || title === "personal cortex" || pathTail === "cortex"
+  );
+}
+
+/** Exact port of Big Brain's recursive radial hierarchy and bounded force pass. */
 export function computeBigBrainLayout(corpus: BigBrainCorpus): BigBrainLayout {
   const cached = layoutCache.get(corpus);
   if (cached) return cached;
 
   const rawById = new Map(corpus.nodes.map((node) => [node.id, node]));
+  const centerIds = new Set(
+    corpus.nodes
+      .filter((node) => node.brain || isCortexHub(node))
+      .map((node) => node.id),
+  );
+
   const childrenOf = new Map<string, string[]>();
   for (const edge of corpus.edges) {
     if (edge.kind !== "brain-map" || edge.brainAnchor) continue;
-    if (!isBrainHub(rawById.get(edge.target))) continue;
+    const targetIsRingable =
+      isSubBrainNode(edge.target) ||
+      (isVaultNode(edge.target) && !centerIds.has(edge.target));
+    if (!targetIsRingable && !centerIds.has(edge.target)) continue;
     const children = childrenOf.get(edge.source) ?? [];
     if (!children.includes(edge.target)) children.push(edge.target);
     childrenOf.set(edge.source, children);
   }
 
-  const rootIds = corpus.nodes
-    .filter((node) => node.brain)
-    .map((node) => node.id);
-  const seedCenters = new Map<string, { x: number; y: number }>();
-  const leafCountCache = new Map<string, number>();
-  const leafCount = (id: string): number => {
-    const cachedCount = leafCountCache.get(id);
-    if (cachedCount !== undefined) return cachedCount;
-    const children = childrenOf.get(id) ?? [];
-    const count =
-      children.length === 0
-        ? 1
-        : children.reduce((total, childId) => total + leafCount(childId), 0);
-    leafCountCache.set(id, count);
-    return count;
+  const topLevel: string[] = [];
+  const visitedCenters = new Set<string>();
+  const collectCenterChildren = (id: string) => {
+    if (visitedCenters.has(id)) return;
+    visitedCenters.add(id);
+    for (const child of childrenOf.get(id) ?? []) {
+      if (centerIds.has(child)) collectCenterChildren(child);
+      else if (!topLevel.includes(child)) topLevel.push(child);
+    }
   };
-  const placeHierarchy = (
+  for (const id of centerIds) collectCenterChildren(id);
+
+  const subBrainCenters = new Map<string, { x: number; y: number }>();
+  const place = (
     id: string,
-    depth: number,
-    start: number,
-    end: number,
+    position: { x: number; y: number },
+    outwardAngle: number,
+    radius: number,
+    span: number,
   ) => {
-    seedCenters.set(id, {
-      x: ((start + end) / 2) * 460,
-      y: depth * 460 + (depth % 2 === 0 ? 70 : 0),
-    });
-    const children = childrenOf.get(id) ?? [];
+    subBrainCenters.set(id, position);
+    const children = (childrenOf.get(id) ?? []).filter(
+      (child) => isSubBrainNode(child) || isVaultNode(child),
+    );
     if (children.length === 0) return;
-    const totalLeaves = children.reduce(
-      (total, childId) => total + leafCount(childId),
-      0,
-    );
-    let cursor = start;
-    for (const childId of children) {
-      const span = ((end - start) * leafCount(childId)) / totalLeaves;
-      placeHierarchy(childId, depth + 1, cursor, cursor + span);
-      cursor += span;
-    }
+    const childRadius = Math.max(240, radius * 0.55);
+    children.forEach((child, index) => {
+      const angle =
+        children.length === 1
+          ? outwardAngle
+          : outwardAngle - span / 2 + ((index + 0.5) / children.length) * span;
+      place(
+        child,
+        {
+          x: position.x + Math.cos(angle) * childRadius,
+          y: position.y + Math.sin(angle) * childRadius,
+        },
+        angle,
+        childRadius,
+        Math.min(span, Math.PI * 0.8),
+      );
+    });
   };
-  for (const rootId of rootIds) {
-    seedCenters.set(rootId, { x: 0, y: 0 });
-    const children = childrenOf.get(rootId) ?? [];
-    const totalLeaves = children.reduce(
-      (total, childId) => total + leafCount(childId),
-      0,
+  const firstRingRadius = Math.max(620, topLevel.length * 160);
+  topLevel.forEach((id, index) => {
+    const angle =
+      (index / Math.max(topLevel.length, 1)) * Math.PI * 2 - Math.PI / 2;
+    place(
+      id,
+      {
+        x: Math.cos(angle) * firstRingRadius,
+        y: Math.sin(angle) * firstRingRadius,
+      },
+      angle,
+      firstRingRadius,
+      Math.PI * 0.6,
     );
-    let cursor = -totalLeaves / 2;
-    for (const childId of children) {
-      const width = leafCount(childId);
-      placeHierarchy(childId, 1, cursor, cursor + width);
-      cursor += width;
-    }
-  }
+  });
 
   const ownerOf = new Map<string, string>();
   for (const edge of corpus.edges) {
     if (edge.brainAnchor) ownerOf.set(edge.target, edge.source);
   }
-  const simNodes: SimulationNode[] = corpus.nodes.map((node, index) => {
-    const center = seedCenters.get(node.id) ??
-      (ownerOf.get(node.id)
-        ? seedCenters.get(ownerOf.get(node.id) ?? "")
-        : undefined) ?? { x: 0, y: 0 };
-    const neuronOffset = isBrainHub(node) ? 0 : 28 + (index % 7) * 11;
-    const angle = index * Math.PI * (3 - Math.sqrt(5));
-    return {
-      ...node,
-      x: center.x + Math.cos(angle) * neuronOffset,
-      y: center.y + Math.sin(angle) * neuronOffset,
-    };
-  });
-  const simById = new Map(simNodes.map((node) => [node.id, node]));
-  const targetCenter = (node: SimulationNode) => {
-    if (node.brain) return { x: 0, y: 0 };
-    if (node.subBrain) return seedCenters.get(node.id) ?? { x: 0, y: 0 };
+  const targetCenter = (node: SimulationNode): { x: number; y: number } => {
+    if (node.brain || centerIds.has(node.id)) return { x: 0, y: 0 };
+    if (isSubBrainNode(node.id)) {
+      return subBrainCenters.get(node.id) ?? { x: 0, y: 0 };
+    }
+    if (node.subBrain) {
+      return subBrainCenters.get(node.id) ?? { x: 0, y: 0 };
+    }
     const owner = ownerOf.get(node.id);
-    const ownerNode = owner ? simById.get(owner) : undefined;
-    return ownerNode
-      ? { x: ownerNode.x ?? 0, y: ownerNode.y ?? 0 }
-      : { x: 0, y: 0 };
+    if (owner && subBrainCenters.has(owner)) {
+      return subBrainCenters.get(owner) ?? { x: 0, y: 0 };
+    }
+    return { x: 0, y: 0 };
   };
+
+  const simNodes: SimulationNode[] = corpus.nodes.map((node) => ({ ...node }));
   for (const node of simNodes) {
-    if (node.brain) {
+    if (node.brain || centerIds.has(node.id)) {
       node.fx = 0;
       node.fy = 0;
+    } else if (isSubBrainNode(node.id) || node.subBrain) {
+      const center = subBrainCenters.get(node.id);
+      if (center) {
+        node.fx = center.x;
+        node.fy = center.y;
+      }
     }
   }
 
@@ -171,8 +204,6 @@ export function computeBigBrainLayout(corpus: BigBrainCorpus): BigBrainLayout {
     brainAnchor: edge.brainAnchor,
   }));
 
-  const collideRadius = (node: SimulationNode) =>
-    BIG_BRAIN_NODE_HITBOX / 2 + 8 + Math.sqrt(Math.max(node.weight, 1)) * 9;
   const simulation = forceSimulation<SimulationNode, SimulationLink>(simNodes)
     .force(
       "link",
@@ -180,7 +211,7 @@ export function computeBigBrainLayout(corpus: BigBrainCorpus): BigBrainLayout {
         .id((node) => node.id)
         .distance((edge) => (edge.brainAnchor ? 95 : edge.brainMap ? 230 : 260))
         .strength((edge) =>
-          edge.brainAnchor ? 0.88 : edge.brainMap ? 0.72 : 0.28,
+          edge.brainAnchor ? 0.88 : edge.brainMap ? 0.12 : 0.28,
         ),
     )
     .force(
@@ -191,16 +222,24 @@ export function computeBigBrainLayout(corpus: BigBrainCorpus): BigBrainLayout {
     .force(
       "clusterX",
       forceX<SimulationNode>((node) => targetCenter(node).x).strength((node) =>
-        node.brain ? 0 : node.subBrain ? 0.42 : 0.5,
+        node.brain || isSubBrainNode(node.id) ? 0 : node.subBrain ? 0.7 : 0.5,
       ),
     )
     .force(
       "clusterY",
       forceY<SimulationNode>((node) => targetCenter(node).y).strength((node) =>
-        node.brain ? 0 : node.subBrain ? 0.42 : 0.5,
+        node.brain || isSubBrainNode(node.id) ? 0 : node.subBrain ? 0.7 : 0.5,
       ),
     )
-    .force("collide", forceCollide<SimulationNode>(collideRadius).strength(1))
+    .force(
+      "collide",
+      forceCollide<SimulationNode>(
+        (node) =>
+          BIG_BRAIN_NODE_HITBOX / 2 +
+          8 +
+          Math.sqrt(Math.max(node.weight, 1)) * 9,
+      ).strength(1),
+    )
     .stop();
 
   const graphSize = simNodes.length + simLinks.length;
@@ -215,6 +254,8 @@ export function computeBigBrainLayout(corpus: BigBrainCorpus): BigBrainLayout {
           );
   for (let index = 0; index < ticks; index += 1) simulation.tick();
 
+  const collideRadius = (node: SimulationNode) =>
+    BIG_BRAIN_NODE_HITBOX / 2 + 8 + Math.sqrt(Math.max(node.weight, 1)) * 9;
   const relax = forceSimulation<SimulationNode>(simNodes)
     .force(
       "collide",
@@ -229,8 +270,8 @@ export function computeBigBrainLayout(corpus: BigBrainCorpus): BigBrainLayout {
     if (!raw) continue;
     nodes.set(node.id, {
       ...raw,
-      x: node.brain ? 0 : (node.x ?? 0),
-      y: node.brain ? 0 : (node.y ?? 0),
+      x: node.x ?? 0,
+      y: node.y ?? 0,
     });
   }
   const layout = { nodes, edges: corpus.edges };
