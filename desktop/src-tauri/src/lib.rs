@@ -731,6 +731,7 @@ pub fn run() {
             leave_channel,
             get_canvas,
             set_canvas,
+            import_cortex,
             read_cortex,
             read_cortex_file,
             write_cortex,

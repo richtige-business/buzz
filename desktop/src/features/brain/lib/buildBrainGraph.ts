@@ -13,9 +13,12 @@ import {
   derive,
   layout,
 } from "@/features/brain/engine";
+import { composeCortex } from "./cortexComposition.ts";
 import { getCortexPath } from "./cortexPath.ts";
-import { mergeCortexFiles } from "./mergeCortexFiles.ts";
-import { readCortex, readRelayBrain } from "./readCortex.ts";
+import {
+  createLocalCortexSource,
+  createRelayCortexSource,
+} from "./cortexSources.ts";
 
 export interface BrainGraph {
   graph: Graph;
@@ -38,9 +41,17 @@ export async function loadBrainGraph(
 ): Promise<BrainGraph> {
   if (typeof corpusOrPath !== "string") return buildBrainGraph(corpusOrPath);
 
+  const localSource = createLocalCortexSource(corpusOrPath);
+  const relaySource = createRelayCortexSource();
   const [local, relay] = await Promise.all([
-    readCortex(corpusOrPath),
-    readRelayBrain().catch(() => [] as CortexFile[]),
+    localSource.load(),
+    relaySource.load().catch(() => null),
   ]);
-  return buildBrainGraph(mergeCortexFiles(local, relay));
+  const modules = relay === null ? [local] : [local, relay];
+  return buildBrainGraph(
+    composeCortex(
+      modules,
+      modules.map((module) => module.id),
+    ),
+  );
 }

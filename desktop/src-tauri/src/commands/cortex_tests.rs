@@ -68,6 +68,42 @@ fn missing_directory_is_an_error() {
 }
 
 #[test]
+fn import_preserves_markdown_and_frontmatter_byte_for_byte() {
+    let vault = tempdir().expect("tempdir");
+    let content = "---\r\ntitle: \"Keep: exact\"\r\ntags: [one, two]\r\n---\r\n# Body  \r\n";
+    fs::write(vault.path().join("exact.md"), content).expect("exact.md");
+
+    let result = import_cortex_vault(vault.path()).expect("import ok");
+
+    assert_eq!(result.file_count, 1);
+    assert_eq!(result.files[0].content.as_bytes(), content.as_bytes());
+}
+
+#[test]
+fn import_returns_a_canonical_source_path_and_file_count() {
+    let vault = make_vault();
+
+    let result = import_cortex_vault(vault.path()).expect("import ok");
+
+    assert_eq!(
+        result.source_path,
+        vault.path().canonicalize().expect("path")
+    );
+    assert_eq!(result.file_count, result.files.len());
+    assert_eq!(result.file_count, 3);
+}
+
+#[test]
+fn import_rejects_an_empty_path_and_a_regular_file() {
+    let vault = tempdir().expect("tempdir");
+    let file = vault.path().join("not-a-vault.md");
+    fs::write(&file, "content").expect("file");
+
+    assert!(import_cortex_vault(std::path::Path::new("")).is_err());
+    assert!(import_cortex_vault(&file).is_err());
+}
+
+#[test]
 fn resolve_in_vault_accepts_a_simple_relative_path() {
     let v = std::path::Path::new("/vault");
     assert_eq!(

@@ -5,7 +5,7 @@
 //! (unit-tested in `cortex_tests.rs`) so the walk logic stays testable without
 //! a running app.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -31,6 +31,18 @@ pub struct CortexWatcher(pub Mutex<Option<Debouncer<RecommendedWatcher, Recommen
 pub struct CortexFile {
     pub path: String,
     pub content: String,
+}
+
+/// Validated result of importing an existing local Cortex vault.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CortexImportResult {
+    /// Canonical path to the imported source vault.
+    pub source_path: PathBuf,
+    /// Number of imported Markdown files.
+    pub file_count: usize,
+    /// Imported files with their original Markdown content.
+    pub files: Vec<CortexFile>,
 }
 
 /// Recursively collect every `.md` file under `root`, returning each file's
@@ -78,6 +90,35 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<CortexFile>) -> Result<(), Str
 #[tauri::command]
 pub async fn read_cortex(path: String) -> Result<Vec<CortexFile>, String> {
     read_cortex_files(Path::new(&path))
+}
+
+/// Validate an existing vault path and return its Markdown files unchanged.
+pub fn import_cortex_vault(root: &Path) -> Result<CortexImportResult, String> {
+    if root.as_os_str().is_empty() {
+        return Err("empty cortex vault path".to_string());
+    }
+    let source_path = root
+        .canonicalize()
+        .map_err(|e| format!("invalid cortex vault {}: {e}", root.display()))?;
+    if !source_path.is_dir() {
+        return Err(format!(
+            "cortex vault is not a directory: {}",
+            source_path.display()
+        ));
+    }
+    let files = read_cortex_files(&source_path)?;
+    let file_count = files.len();
+    Ok(CortexImportResult {
+        source_path,
+        file_count,
+        files,
+    })
+}
+
+/// Tauri command: validate and import an existing Cortex vault.
+#[tauri::command]
+pub async fn import_cortex(path: String) -> Result<CortexImportResult, String> {
+    import_cortex_vault(Path::new(&path))
 }
 
 /// Resolve a vault-relative path to an absolute path, refusing anything that
