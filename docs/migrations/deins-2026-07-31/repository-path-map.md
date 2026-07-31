@@ -16,12 +16,16 @@ Cortex; physical working trees live under the roots below.
 | Big Brain DB | `/Users/lucrobuste/Code/big-brain-db` | active |
 | Bonafide Pitch | `/Users/lucrobuste/Code/bonafide-pitch` | active |
 | Connect CRM | `/Users/lucrobuste/Code/connect-crm` | active |
+| HMRL deck | `/Users/lucrobuste/Code/hmrl-deck` | active |
 | Leadgen | `/Users/lucrobuste/Code/leadgen` | active |
 | Private inference GPU clusters | `/Users/lucrobuste/Code/private-inference-network/gpu-clusters` | active |
 | YouTube to Skill | `/Users/lucrobuste/Code/yt-to-skill` | active |
+| Website | `/Users/lucrobuste/Code/website` | active |
 | Agent Workspace | `/Users/lucrobuste/Code/legacy/agent-workspace` | legacy, reference-only |
 | Big Brain | `/Users/lucrobuste/Code/legacy/big-brain` | legacy, rollback archive |
 
-`/Users/lucrobuste/Desktop/Code` is reserved as a convenience symlink to
-`/Users/lucrobuste/Code`. Paths in this map are planned until their transfer
-and per-repository verification are recorded in the final validation report.
+`/Users/lucrobuste/Desktop/Code` is a convenience symlink to
+`/Users/lucrobuste/Code`. All 17 registry paths resolve. Big Brain remains
+physically at `/Users/lucrobuste/Desktop/big-brain` as a non-authoritative
+rollback archive because macOS File Provider refused an atomic directory
+rename; `/Users/lucrobuste/Code/legacy/big-brain` links to it.

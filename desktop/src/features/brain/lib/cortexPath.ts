@@ -7,8 +7,8 @@
 
 const KEY = "brain.cortexPath";
 
-/** Dev default — the workspace Cortex vault. Replaced by a picker later. */
-export const DEFAULT_CORTEX_PATH = "/Users/lucrobuste/agent-workspace/cortex";
+/** Local default — the single canonical Deins Cortex vault. */
+export const DEFAULT_CORTEX_PATH = "/Users/lucrobuste/Deins/cortex";
 
 export function getCortexPath(): string {
   try {
