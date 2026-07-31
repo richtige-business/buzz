@@ -4,69 +4,50 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { projectCortexModules } from "../port/bigBrainProjection.ts";
 import { BrainNavigation } from "./BrainNavigation.tsx";
 
 const modules = [
   {
-    id: "personal",
-    title: "Personal Brain",
+    id: "personal-cortex",
+    title: "Cortex",
     parentId: null,
     source: "local",
     visibility: "private",
     files: [
+      { path: "cortex/index.md", content: "# Cortex" },
       {
-        path: "notes/home.md",
-        content: "---\ntags: [home]\n---\n# Home",
+        path: "cortex/agents/agents-brain.md",
+        content: "# Agents Brain",
       },
-    ],
-  },
-  {
-    id: "research",
-    title: "Research Sub-Brain",
-    parentId: "personal",
-    source: "relay",
-    visibility: "shared",
-    files: [
       {
-        path: "research/alpha.md",
-        content: "---\ntags: [alpha]\n---\n# Alpha",
+        path: "cortex/agents/memory-keeper.md",
+        content: "# Memory Keeper",
       },
     ],
   },
 ];
 
-test("BrainNavigation renders Brain/Sub-Brain hierarchy and selected document", () => {
+test("BrainNavigation is the Big Brain dropdown sidebar, never the mount checkbox tree", () => {
   const html = renderToStaticMarkup(
     React.createElement(BrainNavigation, {
-      modules,
-      mountedIds: new Set(["personal", "research"]),
-      selectedDocumentId: "research/alpha",
+      corpus: projectCortexModules(modules),
+      selectedDocumentId: "file:personal-cortex:cortex/agents/memory-keeper.md",
+      defaultExpandedIds: [
+        "brain:root",
+        "folder:personal-cortex:cortex/agents",
+      ],
       onDocumentSelect() {},
-      onModuleSelect() {},
-      onMountToggle() {},
+      onScopeSelect() {},
+      onHoverScope() {},
     }),
   );
 
-  assert.match(html, /Personal Brain/);
-  assert.match(html, /Research Sub-Brain/);
-  assert.match(html, /data-depth="1"/);
-  assert.match(html, /Alpha/);
+  assert.match(html, /aria-label="Big Brain navigation"/);
+  assert.match(html, />Big Brain</);
+  assert.match(html, />Agents</);
+  assert.match(html, />memory-keeper</);
   assert.match(html, /aria-current="page"/);
-  assert.match(html, /aria-label="Unmount Research Sub-Brain"/);
-});
-
-test("BrainNavigation disables documents outside the active composition", () => {
-  const html = renderToStaticMarkup(
-    React.createElement(BrainNavigation, {
-      modules,
-      mountedIds: new Set(),
-      selectedDocumentId: null,
-      onDocumentSelect() {},
-      onModuleSelect() {},
-      onMountToggle() {},
-    }),
-  );
-
-  assert.match(html, /title="Mount this Brain to open notes\/home\.md"/);
-  assert.match(html, /disabled=""/);
+  assert.doesNotMatch(html, /type="checkbox"/);
+  assert.doesNotMatch(html, /Mount|Unmount|composition/i);
 });

@@ -52,6 +52,7 @@ export {
 export type BigBrainGraphProps = {
   corpus: BigBrainCorpus;
   selectedDocumentId?: string | null;
+  previewNodeId?: string | null;
   hoverScopeId?: string | null;
   onDocumentSelect?: (id: string) => void;
   onDocumentPreview?: (id: string | null) => void;
@@ -720,6 +721,7 @@ const edgeTypes = { bigBrainWiki: BigBrainWikiEdge };
 export function BigBrainGraph({
   corpus,
   selectedDocumentId = null,
+  previewNodeId: controlledPreviewNodeId,
   hoverScopeId = null,
   onDocumentSelect,
   onDocumentPreview,
@@ -727,7 +729,13 @@ export function BigBrainGraph({
 }: BigBrainGraphProps) {
   const layout = useMemo(() => computeBigBrainLayout(corpus), [corpus]);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
-  const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
+  const [localPreviewNodeId, setLocalPreviewNodeId] = useState<string | null>(
+    null,
+  );
+  const previewNodeId =
+    controlledPreviewNodeId === undefined
+      ? localPreviewNodeId
+      : controlledPreviewNodeId;
   const [searchQuery, setSearchQuery] = useState("");
   const flow = useRef<ReactFlowInstance<
     BigBrainFlowNode,
@@ -793,12 +801,10 @@ export function BigBrainGraph({
   );
   const preview = useCallback(
     (id: string | null) => {
-      setPreviewNodeId(id);
-      onDocumentPreview?.(
-        id && corpus.files.some((file) => file.id === id) ? id : null,
-      );
+      if (controlledPreviewNodeId === undefined) setLocalPreviewNodeId(id);
+      onDocumentPreview?.(id);
     },
-    [corpus.files, onDocumentPreview],
+    [controlledPreviewNodeId, onDocumentPreview],
   );
   const renderContext = useMemo<GraphRenderContextValue>(
     () => ({
