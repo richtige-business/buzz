@@ -107,6 +107,11 @@ No source Cortex is deleted or overwritten during this process. Ambiguous
 content conflicts are retained as explicit side-by-side candidates and block
 publication until resolved.
 
+Raw inventories, path-level comparisons, and alternate candidates remain under
+the private `/Users/lucrobuste/Deins/.migration-evidence` tree. Only aggregated,
+non-sensitive results are committed to the Buzz repository because filenames
+can themselves contain private information.
+
 ## Code repository migration and index
 
 Repositories currently below `Desktop/big-brain/cortex/code` move to
@@ -163,4 +168,3 @@ an observation period and the user separately approves deletion.
 Generated caches may be identified as reclaimable space, but they are not
 deleted as part of the first cutover. No old repository, worktree, Cortex tree,
 or credential file is destructively removed by this design.
-

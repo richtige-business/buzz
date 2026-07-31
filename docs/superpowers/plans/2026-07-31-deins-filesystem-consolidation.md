@@ -29,7 +29,8 @@
 | `scripts/deins-migration/inventory.test.mjs` | Tests regular files, hidden files, symlinks, modes, and deterministic output. |
 | `scripts/deins-migration/compare-cortex.mjs` | Classifies identical, source-only, and conflicting relative paths without copying content into reports. |
 | `scripts/deins-migration/compare-cortex.test.mjs` | Tests additive path classification and ensures conflict reports contain no file content. |
-| `docs/migrations/deins-2026-07-31/` | Non-secret inventories, conflict ledger, cutover map, validation report, and rollback instructions. |
+| `/Users/lucrobuste/Deins/.migration-evidence/` | Private raw inventories, path comparisons, alternates, and checksum evidence; never committed to Buzz. |
+| `docs/migrations/deins-2026-07-31/` | Aggregated non-sensitive preflight, conflict summary, cutover map, validation report, and rollback instructions. |
 | `desktop/src/features/brain/lib/cortexPath.ts` | Final default Cortex location. |
 | `desktop/src/features/brain/lib/cortexPath.test.mjs` | Regression test for the final default and local override behavior. |
 | `/Users/lucrobuste/Deins/.staging/cortex/` | Additive Cortex staging tree; never a source path. |
@@ -264,9 +265,10 @@ git commit -s -m "chore: add Deins migration audit tools"
 
 **Files:**
 - Create: `docs/migrations/deins-2026-07-31/preflight.md`
-- Create: `docs/migrations/deins-2026-07-31/inventory-agent-workspace-cortex.json`
-- Create: `docs/migrations/deins-2026-07-31/inventory-big-brain-cortex.json`
-- Create: `docs/migrations/deins-2026-07-31/cortex-comparison.json`
+- Create privately: `/Users/lucrobuste/Deins/.migration-evidence/preflight/inventory-agent-workspace-cortex.json`
+- Create privately: `/Users/lucrobuste/Deins/.migration-evidence/preflight/inventory-big-brain-cortex.json`
+- Create privately: `/Users/lucrobuste/Deins/.migration-evidence/preflight/inventory-big-brain-cortex-full.json`
+- Create privately: `/Users/lucrobuste/Deins/.migration-evidence/preflight/cortex-comparison.json`
 - Create: `docs/migrations/deins-2026-07-31/repositories.md`
 
 **Interfaces:**
@@ -305,7 +307,9 @@ Compare only the two Knowledge Cortex inventories:
 Then run the comparison CLI with Big Brain as primary and Agent Workspace as
 secondary. The complete Big Brain inventory gates preservation of physical code;
 the Knowledge comparison gates Cortex consolidation. Store only secret-safe
-metadata in the Buzz documentation tree.
+metadata in the private Deins evidence tree. Commit only aggregated counts and
+non-sensitive conclusions to the Buzz documentation tree because path names can
+themselves be private.
 
 - [ ] **Step 4: Inventory repository roots**
 
