@@ -7,6 +7,7 @@ import type { NodeKind } from "@/features/brain/engine";
 import type { BrainGraph } from "@/features/brain/lib/buildBrainGraph";
 
 const BRAIN_MODEL_URL = "/brain-model.json";
+const HUB_COLOR = "#94a3b8";
 
 const KIND_COLOR: Record<NodeKind, string> = {
   brand: "#d946ef",
@@ -28,6 +29,7 @@ interface BrainSceneNode {
   title: string;
   color: string;
   weight: number;
+  selectable: boolean;
 }
 
 interface BrainSceneData {
@@ -41,12 +43,22 @@ export function createBrainSceneData(data: BrainGraph): BrainSceneData {
   );
 
   return {
-    nodes: data.graph.nodes.map((node) => ({
-      id: node.id,
-      title: node.title,
-      color: KIND_COLOR[node.kind],
-      weight: weightById.get(node.id) ?? 1,
-    })),
+    nodes: [
+      ...data.graph.nodes.map((node) => ({
+        id: node.id,
+        title: node.title,
+        color: KIND_COLOR[node.kind],
+        weight: weightById.get(node.id) ?? 1,
+        selectable: true,
+      })),
+      ...data.graph.hubs.map((hub) => ({
+        id: hub.id,
+        title: `${hub.facetType}: ${hub.value}`,
+        color: HUB_COLOR,
+        weight: weightById.get(hub.id) ?? 1,
+        selectable: false,
+      })),
+    ],
     edges: data.graph.edges.map((edge) => ({
       source: edge.a,
       target: edge.b,
@@ -78,16 +90,66 @@ async function fetchBrainModel(signal: AbortSignal): Promise<BrainModel> {
   return model as BrainModel;
 }
 
-function shuffledInteriorPoints(model: BrainModel, count: number) {
-  const points = (model.interior ?? []).map(
-    ([x = 0, y = 0, z = 0]) => new THREE.Vector3(x, y, z),
-  );
+export function createBrainInteriorPositions(
+  interior: number[][],
+  count: number,
+): Array<[number, number, number]> {
+  const seen = new Set<string>();
+  const points = interior
+    .filter(
+      (point) => point.length >= 3 && point.slice(0, 3).every(Number.isFinite),
+    )
+    .map(([x = 0, y = 0, z = 0]) => [x, y, z] as [number, number, number])
+    .filter((point) => {
+      const key = point.join(":");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   const random = mulberry32(0x9e3779b1 ^ count);
   for (let index = points.length - 1; index > 0; index -= 1) {
     const other = Math.floor(random() * (index + 1));
     [points[index], points[other]] = [points[other], points[index]];
   }
-  return points;
+
+  const maxima = points.reduce(
+    (current, point) => [
+      Math.max(current[0], Math.abs(point[0])),
+      Math.max(current[1], Math.abs(point[1])),
+      Math.max(current[2], Math.abs(point[2])),
+    ],
+    [0, 0, 0],
+  );
+  const radii = [
+    Math.max(0.82, maxima[0] * 0.8),
+    Math.max(0.68, maxima[1] * 0.8),
+    Math.max(1, maxima[2] * 0.8),
+  ];
+  let resolution = Math.max(3, Math.ceil(Math.cbrt(count * 2.4)));
+  let candidates: Array<[number, number, number]> = [];
+  while (candidates.length < count) {
+    candidates = [];
+    for (let xIndex = 0; xIndex < resolution; xIndex += 1) {
+      const x = -1 + (2 * (xIndex + 0.5)) / resolution;
+      for (let yIndex = 0; yIndex < resolution; yIndex += 1) {
+        const y = -1 + (2 * (yIndex + 0.5)) / resolution;
+        for (let zIndex = 0; zIndex < resolution; zIndex += 1) {
+          const z = -1 + (2 * (zIndex + 0.5)) / resolution;
+          if (x * x + y * y + z * z > 1) continue;
+          candidates.push([x * radii[0], y * radii[1], z * radii[2]]);
+        }
+      }
+    }
+    resolution += 1;
+  }
+  for (let index = candidates.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+    [candidates[index], candidates[other]] = [
+      candidates[other],
+      candidates[index],
+    ];
+  }
+  return candidates.slice(0, count);
 }
 
 function setPointerFromEvent(
@@ -115,6 +177,7 @@ export function BrainGraph3D({
   const tooltipRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef(selectedNodeId ?? null);
   const selectRef = useRef(onNodeSelect);
+  const invalidateRef = useRef<() => void>(() => {});
   const sceneData = useMemo(() => createBrainSceneData(data), [data]);
   const [loadState, setLoadState] = useState<
     { kind: "loading" | "ready" } | { kind: "error"; message: string }
@@ -122,6 +185,7 @@ export function BrainGraph3D({
 
   useEffect(() => {
     selectedRef.current = selectedNodeId ?? null;
+    invalidateRef.current();
   }, [selectedNodeId]);
 
   useEffect(() => {
@@ -140,19 +204,27 @@ export function BrainGraph3D({
     let canvas: HTMLCanvasElement | null = null;
     let animationFrame = 0;
     let disposed = false;
-    let removePointerListeners = () => {};
+    let released = false;
+    let removeSceneListeners = () => {};
     setLoadState({ kind: "loading" });
 
-    const cleanup = () => {
-      disposed = true;
-      abortController.abort();
+    const releaseResources = () => {
+      if (released) return;
+      released = true;
+      invalidateRef.current = () => {};
       cancelAnimationFrame(animationFrame);
       resizeObserver?.disconnect();
-      removePointerListeners();
+      removeSceneListeners();
       if (controls) controls.dispose();
       for (const resource of resources) resource.dispose();
       if (renderer) renderer.dispose();
       if (canvas?.parentNode === mount) mount.removeChild(canvas);
+    };
+
+    const cleanup = () => {
+      disposed = true;
+      abortController.abort();
+      releaseResources();
     };
 
     const start = async () => {
@@ -239,15 +311,10 @@ export function BrainGraph3D({
         brain.add(new THREE.Mesh(innerGeometry, innerMaterial));
         scene.add(brain);
 
-        const interior = shuffledInteriorPoints(model, sceneData.nodes.length);
-        const positions = sceneData.nodes.map((_, index) =>
-          (
-            interior[index % Math.max(interior.length, 1)] ??
-            new THREE.Vector3()
-          )
-            .clone()
-            .multiplyScalar(0.92),
-        );
+        const positions = createBrainInteriorPositions(
+          model.interior ?? [],
+          sceneData.nodes.length,
+        ).map(([x, y, z]) => new THREE.Vector3(x, y, z));
         const nodeById = new Map(
           sceneData.nodes.map((node, index) => [node.id, index]),
         );
@@ -273,8 +340,16 @@ export function BrainGraph3D({
         nodeMesh.count = sceneData.nodes.length;
         nodeMesh.renderOrder = 3;
         const matrix = new THREE.Matrix4();
+        const densityScale = Math.min(
+          1,
+          Math.cbrt(
+            Math.max(model.interior?.length ?? 550, 1) /
+              Math.max(sceneData.nodes.length, 1),
+          ),
+        );
         sceneData.nodes.forEach((node, index) => {
-          const scale = 0.018 + Math.min(node.weight, 20) * 0.0015;
+          const scale =
+            (0.018 + Math.min(node.weight, 20) * 0.0015) * densityScale;
           matrix.makeScale(scale, scale, scale);
           matrix.setPosition(positions[index]);
           nodeMesh.setMatrixAt(index, matrix);
@@ -325,6 +400,7 @@ export function BrainGraph3D({
         let pointerDown: { x: number; y: number } | null = null;
         const displayColor = new THREE.Color();
         const activeWhite = new THREE.Color(0xffffff);
+        let renderScheduled = false;
 
         const paintNodes = () => {
           sceneData.nodes.forEach((node, index) => {
@@ -337,14 +413,34 @@ export function BrainGraph3D({
           if (nodeMesh.instanceColor) nodeMesh.instanceColor.needsUpdate = true;
         };
 
+        const renderFrame = () => {
+          renderScheduled = false;
+          if (disposed || released) return;
+          const controlsChanged = controls?.update() ?? false;
+          paintNodes();
+          renderer?.render(scene, camera);
+          if (controlsChanged) requestRender();
+        };
+        const requestRender = () => {
+          if (disposed || released || renderScheduled) return;
+          renderScheduled = true;
+          animationFrame = requestAnimationFrame(renderFrame);
+        };
+
         const pick = (event: PointerEvent) => {
           setPointerFromEvent(pointer, canvasElement, event);
           raycaster.setFromCamera(pointer, camera);
           return raycaster.intersectObject(nodeMesh)[0]?.instanceId ?? null;
         };
         const onPointerMove = (event: PointerEvent) => {
-          hovered = pick(event);
-          canvasElement.style.cursor = hovered == null ? "grab" : "pointer";
+          const nextHovered = pick(event);
+          if (nextHovered !== hovered) {
+            hovered = nextHovered;
+            requestRender();
+          }
+          const canSelect =
+            hovered != null && sceneData.nodes[hovered].selectable;
+          canvasElement.style.cursor = canSelect ? "pointer" : "grab";
           const tooltip = tooltipRef.current;
           if (!tooltip) return;
           if (hovered == null) {
@@ -358,6 +454,7 @@ export function BrainGraph3D({
           tooltip.style.opacity = "1";
         };
         const onPointerLeave = () => {
+          if (hovered != null) requestRender();
           hovered = null;
           canvasElement.style.cursor = "grab";
           if (tooltipRef.current) tooltipRef.current.style.opacity = "0";
@@ -374,17 +471,20 @@ export function BrainGraph3D({
           pointerDown = null;
           if (moved > 5) return;
           const picked = pick(event);
-          if (picked != null) selectRef.current(sceneData.nodes[picked].id);
+          const node = picked == null ? null : sceneData.nodes[picked];
+          if (node?.selectable) selectRef.current(node.id);
         };
         canvasElement.addEventListener("pointermove", onPointerMove);
         canvasElement.addEventListener("pointerleave", onPointerLeave);
         canvasElement.addEventListener("pointerdown", onPointerDown);
         canvasElement.addEventListener("pointerup", onPointerUp);
-        removePointerListeners = () => {
+        controls.addEventListener("change", requestRender);
+        removeSceneListeners = () => {
           canvasElement.removeEventListener("pointermove", onPointerMove);
           canvasElement.removeEventListener("pointerleave", onPointerLeave);
           canvasElement.removeEventListener("pointerdown", onPointerDown);
           canvasElement.removeEventListener("pointerup", onPointerUp);
+          controls?.removeEventListener("change", requestRender);
         };
 
         const resize = () => {
@@ -393,20 +493,17 @@ export function BrainGraph3D({
           camera.aspect = nextWidth / nextHeight;
           camera.updateProjectionMatrix();
           renderer?.setSize(nextWidth, nextHeight);
+          requestRender();
         };
         resizeObserver = new ResizeObserver(resize);
         resizeObserver.observe(mount);
 
-        const render = () => {
-          paintNodes();
-          controls?.update();
-          renderer?.render(scene, camera);
-          animationFrame = requestAnimationFrame(render);
-        };
-        animationFrame = requestAnimationFrame(render);
+        invalidateRef.current = requestRender;
+        requestRender();
         setLoadState({ kind: "ready" });
       } catch (error) {
         if (disposed || abortController.signal.aborted) return;
+        releaseResources();
         setLoadState({
           kind: "error",
           message: error instanceof Error ? error.message : "unknown error",
@@ -430,6 +527,23 @@ export function BrainGraph3D({
         data-brain-webgl-mount="true"
         className="absolute inset-0 [&>canvas]:block"
       />
+      <fieldset className="contents">
+        <legend className="sr-only">Cortex brain nodes</legend>
+        {sceneData.nodes
+          .filter((node) => node.selectable)
+          .map((node) => (
+            <button
+              key={node.id}
+              type="button"
+              aria-label={`Open ${node.title}`}
+              data-selected={node.id === selectedNodeId}
+              className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-20 focus:rounded-md focus:border focus:border-border focus:bg-popover focus:px-3 focus:py-2 focus:text-sm focus:text-popover-foreground focus:shadow-md focus:outline-none focus:ring-2 focus:ring-ring"
+              onClick={() => onNodeSelect(node.id)}
+            >
+              Open {node.title}
+            </button>
+          ))}
+      </fieldset>
       {loadState.kind === "loading" && (
         <div
           role="status"

@@ -14,4 +14,7 @@ test("BrainGraph3D uses WebGL physical glass and pointer orbit controls", () => 
   assert.match(source, /enableZoom\s*=\s*true/);
   assert.match(source, /controls\.dispose\(\)/);
   assert.match(source, /renderer\.dispose\(\)/);
+  assert.match(source, /controls\.addEventListener\("change", requestRender\)/);
+  assert.doesNotMatch(source, /requestAnimationFrame\(render\)/);
+  assert.match(source, /catch \(error\)[\s\S]*releaseResources\(\)/);
 });
