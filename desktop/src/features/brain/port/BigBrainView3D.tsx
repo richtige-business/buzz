@@ -37,6 +37,16 @@ export type BigBrainSceneData = {
   edges: readonly { source: string; target: string }[];
 };
 
+export type BigBrainThemeColors = {
+  background: string;
+  foreground: string;
+  primary: string;
+  mutedForeground: string;
+  border: string;
+};
+
+type StyleReader = Pick<CSSStyleDeclaration, "getPropertyValue">;
+
 export type BigBrainView3DProps = {
   corpus: BigBrainCorpus;
   focusedIds?: ReadonlySet<string> | null;
@@ -70,15 +80,24 @@ export function resolveBigBrainActivity(
   scene: BigBrainSceneData,
   focusedIds: ReadonlySet<string> | null | undefined,
   hoveredId: string | null,
+  selectedId: string | null,
 ): ReadonlySet<string> {
   const knownIds = new Set(scene.nodes.map((node) => node.id));
-  if (hoveredId && knownIds.has(hoveredId)) {
-    const active = new Set([hoveredId]);
+  const primaryId =
+    hoveredId && knownIds.has(hoveredId)
+      ? hoveredId
+      : focusedIds?.size
+        ? null
+        : selectedId && knownIds.has(selectedId)
+          ? selectedId
+          : null;
+  if (primaryId) {
+    const active = new Set([primaryId]);
     for (const edge of scene.edges) {
-      if (edge.source === hoveredId && knownIds.has(edge.target)) {
+      if (edge.source === primaryId && knownIds.has(edge.target)) {
         active.add(edge.target);
       }
-      if (edge.target === hoveredId && knownIds.has(edge.source)) {
+      if (edge.target === primaryId && knownIds.has(edge.source)) {
         active.add(edge.source);
       }
     }
@@ -86,6 +105,31 @@ export function resolveBigBrainActivity(
   }
   if (!focusedIds?.size) return new Set<string>();
   return new Set([...focusedIds].filter((id) => knownIds.has(id)));
+}
+
+function toCssColor(value: string, fallback: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return fallback;
+  const hsl = trimmed.match(
+    /^(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?%)\s+(\d+(?:\.\d+)?%)$/,
+  );
+  return hsl ? `hsl(${hsl[1]}, ${hsl[2]}, ${hsl[3]})` : trimmed;
+}
+
+/** Resolve the canvas palette from the same semantic variables as Buzz UI. */
+export function readBigBrainThemeColors(
+  style: StyleReader,
+): BigBrainThemeColors {
+  return {
+    background: toCssColor(style.getPropertyValue("--background"), "#ffffff"),
+    foreground: toCssColor(style.getPropertyValue("--foreground"), "#111111"),
+    primary: toCssColor(style.getPropertyValue("--primary"), "#3b82f6"),
+    mutedForeground: toCssColor(
+      style.getPropertyValue("--muted-foreground"),
+      "#737373",
+    ),
+    border: toCssColor(style.getPropertyValue("--border"), "#d4d4d4"),
+  };
 }
 
 function mulberry32(seed: number) {
@@ -97,6 +141,76 @@ function mulberry32(seed: number) {
       (result + Math.imul(result ^ (result >>> 7), 61 | result)) ^ result;
     return ((result ^ (result >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** Deterministically extend the baked interior pool without overlapping nodes. */
+export function createBigBrainInteriorPositions(
+  interior: readonly (readonly number[])[],
+  count: number,
+): Array<[number, number, number]> {
+  if (count <= 0) return [];
+  const seen = new Set<string>();
+  const points = interior
+    .filter(
+      (point) => point.length >= 3 && point.slice(0, 3).every(Number.isFinite),
+    )
+    .map(([x = 0, y = 0, z = 0]) => [x, y, z] as [number, number, number])
+    .filter((point) => {
+      const key = point.join(":");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  const random = mulberry32(0x9e3779b1 ^ count);
+  for (let index = points.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+    [points[index], points[other]] = [points[other], points[index]];
+  }
+  if (points.length >= count) return points.slice(0, count);
+
+  const maxima = points.reduce<[number, number, number]>(
+    (current, point) => [
+      Math.max(current[0], Math.abs(point[0])),
+      Math.max(current[1], Math.abs(point[1])),
+      Math.max(current[2], Math.abs(point[2])),
+    ],
+    [0, 0, 0],
+  );
+  const radii: [number, number, number] = [
+    Math.max(0.82, maxima[0] * 0.8),
+    Math.max(0.68, maxima[1] * 0.8),
+    Math.max(1, maxima[2] * 0.8),
+  ];
+  let resolution = Math.max(3, Math.ceil(Math.cbrt(count * 2.4)));
+  let candidates: Array<[number, number, number]> = [];
+  while (points.length + candidates.length < count) {
+    candidates = [];
+    for (let xIndex = 0; xIndex < resolution; xIndex += 1) {
+      const x = -1 + (2 * (xIndex + 0.5)) / resolution;
+      for (let yIndex = 0; yIndex < resolution; yIndex += 1) {
+        const y = -1 + (2 * (yIndex + 0.5)) / resolution;
+        for (let zIndex = 0; zIndex < resolution; zIndex += 1) {
+          const z = -1 + (2 * (zIndex + 0.5)) / resolution;
+          if (x * x + y * y + z * z > 1) continue;
+          const candidate: [number, number, number] = [
+            x * radii[0],
+            y * radii[1],
+            z * radii[2],
+          ];
+          if (!seen.has(candidate.join(":"))) candidates.push(candidate);
+        }
+      }
+    }
+    resolution += 1;
+  }
+  for (let index = candidates.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+    [candidates[index], candidates[other]] = [
+      candidates[other],
+      candidates[index],
+    ];
+  }
+  return [...points, ...candidates].slice(0, count);
 }
 
 function makeNeuronGeometry(): THREE.BufferGeometry {
@@ -186,8 +300,10 @@ export function BigBrainView3D({
   const mountRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const focusedRef = useRef<ReadonlySet<string> | null>(focusedIds);
+  const selectedRef = useRef<string | null>(selectedDocumentId);
   const hoverCallbackRef = useRef(onNodeHover);
   const selectCallbackRef = useRef(onDocumentSelect);
+  const invalidateRef = useRef<() => void>(() => {});
   const sceneData = useMemo(() => createBigBrainSceneData(corpus), [corpus]);
   const [loadState, setLoadState] = useState<
     { kind: "loading" | "ready" } | { kind: "error"; message: string }
@@ -195,7 +311,13 @@ export function BigBrainView3D({
 
   useEffect(() => {
     focusedRef.current = focusedIds;
+    invalidateRef.current();
   }, [focusedIds]);
+
+  useEffect(() => {
+    selectedRef.current = selectedDocumentId;
+    invalidateRef.current();
+  }, [selectedDocumentId]);
 
   useEffect(() => {
     hoverCallbackRef.current = onNodeHover;
@@ -210,9 +332,36 @@ export function BigBrainView3D({
     if (!mount) return;
 
     const abortController = new AbortController();
+    const resources = new Set<{ dispose: () => void }>();
+    let renderer: THREE.WebGLRenderer | null = null;
+    let controls: OrbitControls | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    let themeObserver: MutationObserver | null = null;
+    let canvas: HTMLCanvasElement | null = null;
+    let animationFrame = 0;
     let disposed = false;
-    let cleanupScene: (() => void) | null = null;
+    let released = false;
+    let removeSceneListeners = () => {};
     setLoadState({ kind: "loading" });
+
+    const releaseResources = () => {
+      if (released) return;
+      released = true;
+      invalidateRef.current = () => {};
+      cancelAnimationFrame(animationFrame);
+      if (resizeObserver) resizeObserver.disconnect();
+      if (themeObserver) themeObserver.disconnect();
+      removeSceneListeners();
+      hoverCallbackRef.current?.(null);
+      controls?.dispose();
+      for (const resource of resources) resource.dispose();
+      if (renderer) {
+        renderer.renderLists.dispose();
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
+      if (canvas?.parentNode === mount) mount.removeChild(canvas);
+    };
 
     const start = async () => {
       try {
@@ -221,20 +370,25 @@ export function BigBrainView3D({
 
         const width = mount.clientWidth || 800;
         const height = mount.clientHeight || 600;
-        const renderer = new THREE.WebGLRenderer({
+        const activeRenderer = new THREE.WebGLRenderer({
           alpha: true,
           antialias: true,
           powerPreference: "high-performance",
         });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        renderer.setSize(width, height);
-        renderer.outputColorSpace = THREE.SRGBColorSpace;
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.05;
-        const canvas = renderer.domElement;
-        canvas.setAttribute("aria-label", "Movable glass Big Brain model");
-        canvas.style.cursor = "grab";
-        mount.appendChild(canvas);
+        renderer = activeRenderer;
+        activeRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        activeRenderer.setSize(width, height);
+        activeRenderer.outputColorSpace = THREE.SRGBColorSpace;
+        activeRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+        activeRenderer.toneMappingExposure = 1.05;
+        const canvasElement = activeRenderer.domElement;
+        canvas = canvasElement;
+        canvasElement.setAttribute(
+          "aria-label",
+          "Movable glass Big Brain model",
+        );
+        canvasElement.style.cursor = "grab";
+        mount.appendChild(canvasElement);
 
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(
@@ -246,9 +400,12 @@ export function BigBrainView3D({
         camera.position.set(4.2, 0.3, 0);
 
         const roomEnvironment = new RoomEnvironment();
-        const pmrem = new THREE.PMREMGenerator(renderer);
+        const pmrem = new THREE.PMREMGenerator(activeRenderer);
         const environment = pmrem.fromScene(roomEnvironment, 0.04);
         scene.environment = environment.texture;
+        resources.add(roomEnvironment);
+        resources.add(pmrem);
+        resources.add(environment);
 
         const key = new THREE.DirectionalLight(0xffffff, 1.1);
         key.position.set(3, 5, 4);
@@ -256,7 +413,8 @@ export function BigBrainView3D({
         const rim = new THREE.DirectionalLight(0xffffff, 0.6);
         rim.position.set(-4, 2, -3);
         scene.add(rim);
-        scene.add(new THREE.HemisphereLight(0xffffff, 0xeeeeee, 0.4));
+        const hemisphere = new THREE.HemisphereLight(0xffffff, 0xeeeeee, 0.4);
+        scene.add(hemisphere);
 
         const outerGeometry = new THREE.BufferGeometry();
         outerGeometry.setAttribute(
@@ -269,6 +427,8 @@ export function BigBrainView3D({
         outerGeometry.computeBoundingSphere();
         const innerGeometry = outerGeometry.clone();
         innerGeometry.scale(0.93, 0.93, 0.93);
+        resources.add(outerGeometry);
+        resources.add(innerGeometry);
 
         const glassMaterial = new THREE.MeshPhysicalMaterial({
           color: 0xffffff,
@@ -291,6 +451,8 @@ export function BigBrainView3D({
         });
         const innerMaterial = glassMaterial.clone();
         innerMaterial.side = THREE.BackSide;
+        resources.add(glassMaterial);
+        resources.add(innerMaterial);
 
         const brain = new THREE.Group();
         brain.add(new THREE.Mesh(outerGeometry, glassMaterial));
@@ -298,28 +460,19 @@ export function BigBrainView3D({
         brain.rotation.y = -0.3;
         scene.add(brain);
 
-        const pool = (model.interior ?? []).map(
-          ([x = 0, y = 0, z = 0]) => new THREE.Vector3(x, y, z),
-        );
         const random = mulberry32(0x9e3779b1 ^ sceneData.nodes.length);
-        for (let index = pool.length - 1; index > 0; index -= 1) {
-          const other = Math.floor(random() * (index + 1));
-          [pool[index], pool[other]] = [pool[other], pool[index]];
-        }
-        const positions = sceneData.nodes.map((_, index) =>
-          pool.length
-            ? pool[index % pool.length].clone().multiplyScalar(0.94)
-            : new THREE.Vector3(),
-        );
+        const positions = createBigBrainInteriorPositions(
+          model.interior ?? [],
+          sceneData.nodes.length,
+        ).map(([x, y, z]) => new THREE.Vector3(x, y, z).multiplyScalar(0.94));
         const indexById = new Map(
           sceneData.nodes.map((node, index) => [node.id, index]),
         );
-        const palette = sceneData.nodes.map(
-          (node) => new THREE.Color(node.color),
-        );
-        const dimNode = new THREE.Color("#3a3a3a");
-        const dimEdge = new THREE.Color("#dfe3ea");
-        const white = new THREE.Color("#ffffff");
+        const primary = new THREE.Color();
+        const background = new THREE.Color();
+        const foreground = new THREE.Color();
+        const mutedForeground = new THREE.Color();
+        const border = new THREE.Color();
 
         const edgePairs: Array<[number, number]> = [];
         for (const edge of sceneData.edges) {
@@ -329,11 +482,8 @@ export function BigBrainView3D({
             edgePairs.push([source, target]);
           }
         }
-        const neighbors = sceneData.nodes.map(() => new Set<number>());
         const degree = new Array<number>(sceneData.nodes.length).fill(0);
         for (const [source, target] of edgePairs) {
-          neighbors[source].add(target);
-          neighbors[target].add(source);
           degree[source] += 1;
           degree[target] += 1;
         }
@@ -346,6 +496,8 @@ export function BigBrainView3D({
           depthTest: false,
           toneMapped: false,
         });
+        resources.add(neuronGeometry);
+        resources.add(nodeMaterial);
         const nodeMesh = new THREE.InstancedMesh(
           neuronGeometry,
           nodeMaterial,
@@ -370,7 +522,7 @@ export function BigBrainView3D({
           scale.setScalar(sizes[index]);
           matrix.compose(positions[index], quaternion, scale);
           nodeMesh.setMatrixAt(index, matrix);
-          nodeMesh.setColorAt(index, dimNode);
+          nodeMesh.setColorAt(index, mutedForeground);
         }
         nodeMesh.instanceMatrix.needsUpdate = true;
         if (nodeMesh.instanceColor) {
@@ -379,6 +531,7 @@ export function BigBrainView3D({
         brain.add(nodeMesh);
 
         const glowTexture = makeGlowTexture();
+        resources.add(glowTexture);
         const haloPositions = new Float32Array(sceneData.nodes.length * 3);
         const haloColors = new Float32Array(sceneData.nodes.length * 3);
         for (let index = 0; index < sceneData.nodes.length; index += 1) {
@@ -406,6 +559,8 @@ export function BigBrainView3D({
           opacity: 0.9,
           blending: THREE.NormalBlending,
         });
+        resources.add(haloGeometry);
+        resources.add(haloMaterial);
         const halo = new THREE.Points(haloGeometry, haloMaterial);
         halo.renderOrder = 0;
         brain.add(halo);
@@ -450,14 +605,7 @@ export function BigBrainView3D({
               offset,
             );
             edgeColors.set(
-              [
-                dimEdge.r,
-                dimEdge.g,
-                dimEdge.b,
-                dimEdge.r,
-                dimEdge.g,
-                dimEdge.b,
-              ],
+              [border.r, border.g, border.b, border.r, border.g, border.b],
               offset,
             );
             segmentIndex += 1;
@@ -480,6 +628,8 @@ export function BigBrainView3D({
           depthTest: false,
           toneMapped: false,
         });
+        resources.add(edgeGeometry);
+        resources.add(edgeMaterial);
         const edgeMesh = new THREE.LineSegments(edgeGeometry, edgeMaterial);
         edgeMesh.renderOrder = 1;
         brain.add(edgeMesh);
@@ -508,7 +658,7 @@ export function BigBrainView3D({
           return best;
         };
         const updatePointer = (event: PointerEvent) => {
-          const bounds = canvas.getBoundingClientRect();
+          const bounds = canvasElement.getBoundingClientRect();
           pointer.x =
             ((event.clientX - bounds.left) / Math.max(bounds.width, 1)) * 2 - 1;
           pointer.y =
@@ -524,6 +674,7 @@ export function BigBrainView3D({
             hoverCallbackRef.current?.(
               hovered == null ? null : sceneData.nodes[hovered].id,
             );
+            requestRender();
           }
           const tooltip = tooltipRef.current;
           if (tooltip) {
@@ -536,13 +687,16 @@ export function BigBrainView3D({
               tooltip.style.opacity = "1";
             }
           }
-          canvas.style.cursor = hovered == null ? "grab" : "pointer";
+          const canSelect =
+            hovered != null && sceneData.nodes[hovered].selectable;
+          canvasElement.style.cursor = canSelect ? "pointer" : "grab";
         };
         const onPointerLeave = () => {
           hovered = null;
           hoverCallbackRef.current?.(null);
           if (tooltipRef.current) tooltipRef.current.style.opacity = "0";
-          canvas.style.cursor = "grab";
+          canvasElement.style.cursor = "grab";
+          requestRender();
         };
         let downAt: { x: number; y: number; time: number } | null = null;
         const onPointerDown = (event: PointerEvent) => {
@@ -564,15 +718,16 @@ export function BigBrainView3D({
           updatePointer(event);
           const hit = pickNode();
           const node = hit == null ? null : sceneData.nodes[hit];
-          if (node?.selectable) selectCallbackRef.current?.(node.id);
+          if (node?.selectable) {
+            selectedRef.current = node.id;
+            requestRender();
+            selectCallbackRef.current?.(node.id);
+          }
         };
-        canvas.addEventListener("pointermove", onPointerMove);
-        canvas.addEventListener("pointerleave", onPointerLeave);
-        canvas.addEventListener("pointerdown", onPointerDown);
-        canvas.addEventListener("pointerup", onPointerUp);
 
         const active = new Float32Array(sceneData.nodes.length);
         const nodeColor = new THREE.Color();
+        const paintedColors = sceneData.nodes.map(() => new THREE.Color());
         const gradientStart = new THREE.Color();
         const gradientEnd = new THREE.Color();
         const segmentStart = new THREE.Color();
@@ -584,23 +739,35 @@ export function BigBrainView3D({
             sceneData,
             focusedRef.current,
             hoveredId,
+            selectedRef.current,
           );
+          const primaryId =
+            hoveredId ??
+            (selectedRef.current && activeIds.has(selectedRef.current)
+              ? selectedRef.current
+              : null);
           active.fill(0);
           for (let index = 0; index < sceneData.nodes.length; index += 1) {
             if (activeIds.has(sceneData.nodes[index].id)) {
-              active[index] = hovered != null && index !== hovered ? 0.85 : 1;
+              active[index] =
+                sceneData.nodes[index].id === primaryId ? 1 : 0.78;
             }
           }
 
           for (let index = 0; index < sceneData.nodes.length; index += 1) {
-            nodeColor
-              .copy(palette[index])
-              .multiplyScalar(0.62 + 0.75 * active[index]);
+            if (active[index] === 1) {
+              nodeColor.copy(primary);
+            } else if (active[index] > 0) {
+              nodeColor.copy(foreground).lerp(primary, 0.55);
+            } else {
+              nodeColor.copy(mutedForeground).multiplyScalar(0.62);
+            }
+            paintedColors[index].copy(nodeColor);
             nodeMesh.setColorAt(index, nodeColor);
-            const strength = 0.12 + 0.88 * active[index];
-            haloColors[index * 3] = palette[index].r * strength;
-            haloColors[index * 3 + 1] = palette[index].g * strength;
-            haloColors[index * 3 + 2] = palette[index].b * strength;
+            const strength = 0.16 + 0.84 * active[index];
+            haloColors[index * 3] = nodeColor.r * strength;
+            haloColors[index * 3 + 1] = nodeColor.g * strength;
+            haloColors[index * 3 + 2] = nodeColor.b * strength;
           }
           if (nodeMesh.instanceColor) {
             nodeMesh.instanceColor.needsUpdate = true;
@@ -615,21 +782,26 @@ export function BigBrainView3D({
             edgeIndex += 1
           ) {
             const [source, target] = edgePairs[edgeIndex];
-            const edgeActivity = Math.max(active[source], active[target]);
+            const edgeActivity =
+              active[source] > 0 && active[target] > 0
+                ? Math.min(active[source], active[target])
+                : 0;
             peak = Math.max(peak, edgeActivity);
             for (let segment = 0; segment < segmentsPerEdge - 1; segment += 1) {
               const start = segment / (segmentsPerEdge - 1);
               const end = (segment + 1) / (segmentsPerEdge - 1);
-              gradientStart.copy(palette[source]).lerp(palette[target], start);
+              gradientStart
+                .copy(paintedColors[source])
+                .lerp(paintedColors[target], start);
               segmentStart
-                .copy(gradientStart)
-                .lerp(white, 0.4)
-                .lerp(gradientStart, edgeActivity);
-              gradientEnd.copy(palette[source]).lerp(palette[target], end);
+                .copy(border)
+                .lerp(gradientStart, 0.25 + edgeActivity * 0.75);
+              gradientEnd
+                .copy(paintedColors[source])
+                .lerp(paintedColors[target], end);
               segmentEnd
-                .copy(gradientEnd)
-                .lerp(white, 0.4)
-                .lerp(gradientEnd, edgeActivity);
+                .copy(border)
+                .lerp(gradientEnd, 0.25 + edgeActivity * 0.75);
               const offset = vertexIndex * 6;
               edgeColors.set(
                 [
@@ -646,69 +818,93 @@ export function BigBrainView3D({
             }
           }
           edgeGeometry.attributes.color.needsUpdate = true;
-          edgeMaterial.opacity = 0.6 + peak * 0.3;
+          edgeMaterial.opacity = 0.42 + peak * 0.48;
         };
 
-        const controls = new OrbitControls(camera, canvas);
-        controls.enableDamping = true;
-        controls.dampingFactor = 0.08;
-        controls.enablePan = false;
-        controls.enableZoom = true;
-        controls.minDistance = 2.2;
-        controls.maxDistance = 8;
-        controls.target.set(0, 0, 0);
-        controls.autoRotate = false;
-        controls.minPolarAngle = 0.2;
-        controls.maxPolarAngle = Math.PI - 0.2;
+        const activeControls = new OrbitControls(camera, canvasElement);
+        controls = activeControls;
+        activeControls.enableDamping = true;
+        activeControls.dampingFactor = 0.08;
+        activeControls.enablePan = false;
+        activeControls.enableZoom = true;
+        activeControls.minDistance = 2.2;
+        activeControls.maxDistance = 8;
+        activeControls.target.set(0, 0, 0);
+        activeControls.autoRotate = false;
+        activeControls.minPolarAngle = 0.2;
+        activeControls.maxPolarAngle = Math.PI - 0.2;
 
-        let animationFrame = 0;
-        const tick = () => {
+        let renderScheduled = false;
+        const renderFrame = () => {
+          renderScheduled = false;
+          if (disposed || released) return;
+          const controlsChanged = activeControls.update();
           paint();
-          controls.update();
-          renderer.render(scene, camera);
-          animationFrame = requestAnimationFrame(tick);
+          activeRenderer.render(scene, camera);
+          if (controlsChanged) requestRender();
         };
-        animationFrame = requestAnimationFrame(tick);
+        const requestRender = () => {
+          if (disposed || released || renderScheduled) return;
+          renderScheduled = true;
+          animationFrame = requestAnimationFrame(renderFrame);
+        };
+
+        const applyTheme = () => {
+          const theme = readBigBrainThemeColors(
+            window.getComputedStyle(document.documentElement),
+          );
+          background.setStyle(theme.background);
+          foreground.setStyle(theme.foreground);
+          primary.setStyle(theme.primary);
+          mutedForeground.setStyle(theme.mutedForeground);
+          border.setStyle(theme.border);
+          glassMaterial.color.copy(background).lerp(foreground, 0.18);
+          glassMaterial.attenuationColor.copy(primary);
+          glassMaterial.sheenColor.copy(primary).lerp(foreground, 0.45);
+          innerMaterial.color.copy(glassMaterial.color);
+          innerMaterial.attenuationColor.copy(primary);
+          innerMaterial.sheenColor.copy(glassMaterial.sheenColor);
+          key.color.copy(foreground);
+          rim.color.copy(primary);
+          hemisphere.color.copy(foreground);
+          hemisphere.groundColor.copy(background).lerp(primary, 0.24);
+          requestRender();
+        };
+
+        canvasElement.addEventListener("pointermove", onPointerMove);
+        canvasElement.addEventListener("pointerleave", onPointerLeave);
+        canvasElement.addEventListener("pointerdown", onPointerDown);
+        canvasElement.addEventListener("pointerup", onPointerUp);
+        activeControls.addEventListener("change", requestRender);
+        themeObserver = new MutationObserver(applyTheme);
+        themeObserver.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ["class", "style", "data-buzz-theme"],
+        });
+        removeSceneListeners = () => {
+          canvasElement.removeEventListener("pointermove", onPointerMove);
+          canvasElement.removeEventListener("pointerleave", onPointerLeave);
+          canvasElement.removeEventListener("pointerdown", onPointerDown);
+          canvasElement.removeEventListener("pointerup", onPointerUp);
+          activeControls.removeEventListener("change", requestRender);
+        };
 
         const resize = () => {
           const nextWidth = mount.clientWidth || 800;
           const nextHeight = mount.clientHeight || 600;
           camera.aspect = nextWidth / nextHeight;
           camera.updateProjectionMatrix();
-          renderer.setSize(nextWidth, nextHeight);
+          activeRenderer.setSize(nextWidth, nextHeight);
+          requestRender();
         };
-        const resizeObserver = new ResizeObserver(resize);
+        resizeObserver = new ResizeObserver(resize);
         resizeObserver.observe(mount);
-
-        cleanupScene = () => {
-          cancelAnimationFrame(animationFrame);
-          resizeObserver.disconnect();
-          canvas.removeEventListener("pointermove", onPointerMove);
-          canvas.removeEventListener("pointerleave", onPointerLeave);
-          canvas.removeEventListener("pointerdown", onPointerDown);
-          canvas.removeEventListener("pointerup", onPointerUp);
-          hoverCallbackRef.current?.(null);
-          controls.dispose();
-          outerGeometry.dispose();
-          innerGeometry.dispose();
-          neuronGeometry.dispose();
-          nodeMaterial.dispose();
-          haloGeometry.dispose();
-          haloMaterial.dispose();
-          glowTexture.dispose();
-          edgeGeometry.dispose();
-          edgeMaterial.dispose();
-          glassMaterial.dispose();
-          innerMaterial.dispose();
-          environment.dispose();
-          roomEnvironment.dispose();
-          pmrem.dispose();
-          renderer.dispose();
-          if (canvas.parentNode === mount) mount.removeChild(canvas);
-        };
+        invalidateRef.current = requestRender;
+        applyTheme();
         setLoadState({ kind: "ready" });
       } catch (error) {
         if (disposed || abortController.signal.aborted) return;
+        releaseResources();
         setLoadState({
           kind: "error",
           message: error instanceof Error ? error.message : "unknown error",
@@ -720,7 +916,7 @@ export function BigBrainView3D({
     return () => {
       disposed = true;
       abortController.abort();
-      cleanupScene?.();
+      releaseResources();
     };
   }, [sceneData]);
 
