@@ -5,6 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
+  BIG_BRAIN_MONACO_OPTIONS,
   BigBrainDocument,
   openBigBrainEditorFromPreview,
   parseBigBrainDocument,
@@ -120,7 +121,7 @@ test("Buzz writes the projected file path and leaves refresh to the live source"
   assert.deepEqual(calls, [["/vault", "notes/alpha.md", "next content"]]);
 });
 
-test("BigBrainDocument renders original read, edit, properties, graph return and wiki-link surfaces", () => {
+test("BigBrainDocument renders original read and edit surfaces without intercepting wiki links", () => {
   const html = renderToStaticMarkup(
     React.createElement(BigBrainDocument, {
       file,
@@ -129,7 +130,18 @@ test("BigBrainDocument renders original read, edit, properties, graph return and
       mode: "read",
       onModeChange() {},
       onBackToGraph() {},
-      onWikiLinkPreview() {},
+      documentState: {
+        baselineContent: file.content,
+        diskContent: file.content,
+        draftContent: file.content,
+        dirty: false,
+        conflict: null,
+      },
+      saving: false,
+      onDraftChange() {},
+      onSave() {},
+      onUseDisk() {},
+      onOverwrite() {},
     }),
   );
 
@@ -138,8 +150,56 @@ test("BigBrainDocument renders original read, edit, properties, graph return and
   assert.match(html, />Edit</);
   assert.match(html, />Properties</);
   assert.match(html, /title/);
-  assert.match(html, /Go to: Beta Note/);
+  assert.doesNotMatch(html, /Go to: Beta Note/);
+  assert.match(html, /\[\[Beta Note\|Beta\]\]/);
   assert.match(html, /Personal Cortex \/ notes\/alpha\.md/);
+});
+
+test("Big Brain edit mode uses the original Monaco behavior", () => {
+  assert.deepEqual(BIG_BRAIN_MONACO_OPTIONS, {
+    readOnly: false,
+    minimap: { enabled: false },
+    wordWrap: "on",
+    fontSize: 14,
+    automaticLayout: true,
+    scrollBeyondLastLine: false,
+    scrollbar: { vertical: "hidden", alwaysConsumeMouseWheel: false },
+    lineNumbers: "off",
+    renderLineHighlight: "none",
+    padding: { top: 16, bottom: 16 },
+  });
+});
+
+test("Big Brain renders explicit Use disk and Overwrite conflict controls", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(BigBrainDocument, {
+      file,
+      corpus,
+      vaultPath: "/vault",
+      mode: "edit",
+      documentState: {
+        baselineContent: file.content,
+        diskContent: "# Disk changed",
+        draftContent: "# Local draft",
+        dirty: true,
+        conflict: {
+          baselineContent: file.content,
+          diskContent: "# Disk changed",
+          draftContent: "# Local draft",
+        },
+      },
+      saving: false,
+      onModeChange() {},
+      onDraftChange() {},
+      onSave() {},
+      onUseDisk() {},
+      onOverwrite() {},
+    }),
+  );
+
+  assert.match(html, /Conflict detected/);
+  assert.match(html, />Use disk</);
+  assert.match(html, />Overwrite</);
 });
 
 test("NodeEditorPanel accepts the projected Big Brain document flow", () => {
@@ -150,6 +210,18 @@ test("NodeEditorPanel accepts the projected Big Brain document flow", () => {
       onModeChange() {},
       onClose() {},
       onWikiLinkPreview() {},
+      documentState: {
+        baselineContent: file.content,
+        diskContent: file.content,
+        draftContent: file.content,
+        dirty: false,
+        conflict: null,
+      },
+      saving: false,
+      onDraftChange() {},
+      onSave() {},
+      onUseDisk() {},
+      onOverwrite() {},
     }),
   );
 

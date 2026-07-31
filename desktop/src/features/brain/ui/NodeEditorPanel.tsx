@@ -13,6 +13,7 @@ import type {
   BigBrainCorpus,
   BigBrainFile,
 } from "@/features/brain/port/bigBrainProjection";
+import type { BigBrainDocumentFileState } from "@/features/brain/port/bigBrainDocumentState";
 import { Button } from "@/shared/ui/button";
 import { Textarea } from "@/shared/ui/textarea";
 
@@ -42,7 +43,13 @@ type ExactNodeEditorPanelProps = {
   onModeChange: (mode: BigBrainDocumentMode) => void;
   onClose: () => void;
   onWikiLinkPreview: (documentId: string) => void;
-  onSaved?: (documentId: string) => void;
+  documentState: BigBrainDocumentFileState;
+  saving: boolean;
+  saveError?: string | null;
+  onDraftChange: (content: string) => void;
+  onSave: () => void;
+  onUseDisk: () => void;
+  onOverwrite: () => void;
 };
 
 export type NodeEditorPanelProps =
@@ -56,18 +63,21 @@ export type NodeEditorPanelProps =
  */
 export function NodeEditorPanel(props: NodeEditorPanelProps) {
   if ("document" in props) {
-    const { file, corpus, vaultPath } = props.document;
+    const { file } = props.document;
     return (
       <aside className="h-full w-[48rem] max-w-[calc(100vw-4rem)] border-border border-l bg-background shadow-xl">
         <BigBrainDocument
           file={file}
-          corpus={corpus}
-          vaultPath={vaultPath}
           mode={props.mode}
+          documentState={props.documentState}
+          saving={props.saving}
+          saveError={props.saveError}
           onModeChange={props.onModeChange}
           onBackToGraph={props.onClose}
-          onWikiLinkPreview={props.onWikiLinkPreview}
-          onSaved={props.onSaved}
+          onDraftChange={props.onDraftChange}
+          onSave={props.onSave}
+          onUseDisk={props.onUseDisk}
+          onOverwrite={props.onOverwrite}
         />
       </aside>
     );

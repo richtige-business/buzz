@@ -17,29 +17,21 @@ import {
 } from "lucide-react";
 import {
   type ComponentPropsWithoutRef,
-  type ReactNode,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import { Editor as MonacoEditor, type OnMount } from "@monaco-editor/react";
+import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import {
-  isEditableBigBrainFile,
-  saveBigBrainFile,
-} from "@/features/brain/lib/editCortex";
+import { isEditableBigBrainFile } from "@/features/brain/lib/editCortex";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
-import { Textarea } from "@/shared/ui/textarea";
 
-import {
-  BIG_BRAIN_MARKDOWN_CLASS,
-  resolveGraphWikiLink,
-  wikiLinksToMarkdown,
-} from "./bigBrainPreview.tsx";
-import type { BigBrainCorpus, BigBrainFile } from "./bigBrainProjection.ts";
+import { BIG_BRAIN_MARKDOWN_CLASS } from "./bigBrainPreview.tsx";
+import type { BigBrainDocumentFileState } from "./bigBrainDocumentState.ts";
+import type { BigBrainFile } from "./bigBrainProjection.ts";
 
 export type BigBrainDocumentMode = "read" | "edit";
 export type BigBrainPropertyType =
@@ -595,123 +587,65 @@ function PropertiesBlock({
   );
 }
 
-function BigBrainMarkdown({
-  body,
-  corpus,
-  onWikiLinkPreview,
-}: {
-  body: string;
-  corpus: BigBrainCorpus;
-  onWikiLinkPreview: (documentId: string) => void;
-}) {
-  const components = useMemo(
-    () => ({
-      a({
-        href,
-        children,
-        ...rest
-      }: ComponentPropsWithoutRef<"a"> & { children?: ReactNode }) {
-        if (href?.startsWith("wiki:")) {
-          const target = decodeURIComponent(href.slice("wiki:".length));
-          const documentId = resolveGraphWikiLink(target, corpus.files);
-          return (
-            <button
-              type="button"
-              className="font-medium text-primary underline underline-offset-2 disabled:cursor-default disabled:opacity-50"
-              title={
-                documentId ? `Go to: ${target}` : `Unresolved link: ${target}`
-              }
-              disabled={!documentId}
-              onClick={() => documentId && onWikiLinkPreview(documentId)}
-            >
-              {children}
-            </button>
-          );
-        }
-        return (
-          <a href={href} target="_blank" rel="noreferrer noopener" {...rest}>
-            {children}
-          </a>
-        );
-      },
-    }),
-    [corpus.files, onWikiLinkPreview],
-  );
+function BigBrainMarkdown({ body }: { body: string }) {
   return (
     <div className={BIG_BRAIN_MARKDOWN_CLASS}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={components}
-        urlTransform={(url) =>
-          url.startsWith("wiki:") ? url : defaultUrlTransform(url)
-        }
-      >
-        {wikiLinksToMarkdown(body || "_Empty file._")}
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+        {body || "_Empty file._"}
       </ReactMarkdown>
     </div>
   );
 }
 
+export const BIG_BRAIN_MONACO_OPTIONS = {
+  readOnly: false,
+  minimap: { enabled: false },
+  wordWrap: "on",
+  fontSize: 14,
+  automaticLayout: true,
+  scrollBeyondLastLine: false,
+  scrollbar: { vertical: "hidden", alwaysConsumeMouseWheel: false },
+  lineNumbers: "off",
+  renderLineHighlight: "none",
+  padding: { top: 16, bottom: 16 },
+} as const;
+
 export type BigBrainDocumentProps = {
   file: BigBrainFile;
-  corpus: BigBrainCorpus;
-  vaultPath: string;
   mode: BigBrainDocumentMode;
+  documentState: BigBrainDocumentFileState;
+  saving: boolean;
+  saveError?: string | null;
   onModeChange: (mode: BigBrainDocumentMode) => void;
   onBackToGraph?: () => void;
-  onWikiLinkPreview: (documentId: string) => void;
-  onSaved?: (documentId: string) => void;
+  onDraftChange: (content: string) => void;
+  onSave: () => void;
+  onUseDisk: () => void;
+  onOverwrite: () => void;
 };
 
 /** Source-faithful Big Brain document, properties and edit/save surface. */
 export function BigBrainDocument({
   file,
-  corpus,
-  vaultPath,
   mode,
+  documentState,
+  saving,
+  saveError,
   onModeChange,
   onBackToGraph,
-  onWikiLinkPreview,
-  onSaved,
+  onDraftChange,
+  onSave,
+  onUseDisk,
+  onOverwrite,
 }: BigBrainDocumentProps) {
-  const [draftContent, setDraftContent] = useState(file.content);
-  const [savedContent, setSavedContent] = useState(file.content);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const fileIdRef = useRef(file.id);
-  const draftRef = useRef(file.content);
-  const savedRef = useRef(file.content);
+  const [editorBodyHeight, setEditorBodyHeight] = useState(480);
   const editable = isEditableBigBrainFile(file);
-
-  useEffect(() => {
-    if (fileIdRef.current !== file.id) {
-      fileIdRef.current = file.id;
-      draftRef.current = file.content;
-      savedRef.current = file.content;
-      setDraftContent(file.content);
-      setSavedContent(file.content);
-      setError(null);
-      return;
-    }
-    if (file.content === savedRef.current) return;
-    if (
-      draftRef.current === savedRef.current ||
-      draftRef.current === file.content
-    ) {
-      draftRef.current = file.content;
-      setDraftContent(file.content);
-    }
-    savedRef.current = file.content;
-    setSavedContent(file.content);
-  }, [file.content, file.id]);
-
   useEffect(() => {
     if (!editable && mode === "edit") onModeChange("read");
   }, [editable, mode, onModeChange]);
-
   const parsed = useMemo(
-    () => parseBigBrainDocument(draftContent),
-    [draftContent],
+    () => parseBigBrainDocument(documentState.draftContent),
+    [documentState.draftContent],
   );
   const visibleProperties = useMemo(
     () =>
@@ -720,29 +654,13 @@ export function BigBrainDocument({
       ),
     [parsed.properties],
   );
-  const dirty = draftContent !== savedContent;
-  const updateDraft = (content: string) => {
-    draftRef.current = content;
-    setDraftContent(content);
-    setError(null);
+  const handleEditorMount: OnMount = (editor) => {
+    const applyHeight = () =>
+      setEditorBodyHeight(Math.max(320, editor.getContentHeight()));
+    editor.onDidContentSizeChange(applyHeight);
+    applyHeight();
   };
-  const save = async () => {
-    if (!dirty || saving || !editable) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await saveBigBrainFile(vaultPath, file, draftContent);
-      savedRef.current = draftContent;
-      setSavedContent(draftContent);
-      onSaved?.(file.id);
-    } catch (saveError) {
-      setError(
-        saveError instanceof Error ? saveError.message : String(saveError),
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
+  const { dirty, conflict } = documentState;
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-background text-foreground">
@@ -774,7 +692,34 @@ export function BigBrainDocument({
               />
             )}
           </div>
-          {error && <p className="mt-2 text-destructive text-sm">{error}</p>}
+          {conflict && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-xs">
+              <strong>Conflict detected</strong>
+              <span className="min-w-48 flex-1">
+                This file changed on disk after your local baseline. Save is
+                blocked until you review it.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={onUseDisk}
+              >
+                Use disk
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={onOverwrite}
+              >
+                Overwrite
+              </Button>
+            </div>
+          )}
+          {saveError && (
+            <p className="mt-2 text-destructive text-sm">{saveError}</p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <div className="flex rounded-lg border border-border bg-muted/40 p-0.5">
@@ -805,7 +750,7 @@ export function BigBrainDocument({
             type="button"
             size="sm"
             disabled={!dirty || saving || !editable}
-            onClick={() => void save()}
+            onClick={onSave}
           >
             {saving ? <LoaderCircle className="animate-spin" /> : <Save />}
             {saving ? "Saving…" : "Save"}
@@ -819,36 +764,41 @@ export function BigBrainDocument({
             properties={visibleProperties}
             readOnly={mode !== "edit" || !editable}
             onChange={(properties) =>
-              updateDraft(updateBigBrainProperties(draftContent, properties))
+              onDraftChange(
+                updateBigBrainProperties(
+                  documentState.draftContent,
+                  properties,
+                ),
+              )
             }
           />
           {mode === "read" ? (
             <div className="pt-5">
-              <BigBrainMarkdown
-                body={parsed.body}
-                corpus={corpus}
-                onWikiLinkPreview={onWikiLinkPreview}
-              />
+              <BigBrainMarkdown body={parsed.body} />
             </div>
           ) : (
-            <Textarea
-              className="mt-5 min-h-[28rem] resize-y rounded-lg border-input/40 bg-card/20 p-4 font-mono text-sm leading-6"
-              value={parsed.body}
-              readOnly={!editable}
-              spellCheck={false}
-              aria-label="Markdown document body"
-              onChange={(event) =>
-                updateDraft(
-                  updateBigBrainBody(draftContent, event.target.value),
-                )
-              }
-              onKeyDown={(event) => {
-                if ((event.metaKey || event.ctrlKey) && event.key === "s") {
-                  event.preventDefault();
-                  void save();
+            <div className="mt-5 overflow-hidden rounded-lg border border-input/40 bg-card/20">
+              <MonacoEditor
+                language="markdown"
+                theme="light"
+                height={editorBodyHeight}
+                value={parsed.body}
+                onChange={(value) =>
+                  onDraftChange(
+                    updateBigBrainBody(documentState.draftContent, value ?? ""),
+                  )
                 }
-              }}
-            />
+                onMount={handleEditorMount}
+                options={{
+                  ...BIG_BRAIN_MONACO_OPTIONS,
+                  readOnly: !editable,
+                }}
+                wrapperProps={{
+                  role: "group",
+                  "aria-label": "Markdown document body",
+                }}
+              />
+            </div>
           )}
         </div>
       </div>

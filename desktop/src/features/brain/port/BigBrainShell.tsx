@@ -6,8 +6,13 @@ import {
   Search,
   Settings2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  isEditableBigBrainFile,
+  readCortexFile,
+  writeCortex,
+} from "@/features/brain/lib/editCortex";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -23,6 +28,17 @@ import {
   BigBrainDocument,
   type BigBrainDocumentMode,
 } from "./BigBrainDocument";
+import {
+  acknowledgeBigBrainDocumentSave,
+  createBigBrainDocumentState,
+  editBigBrainDocument,
+  persistBigBrainDocument,
+  reconcileBigBrainDocuments,
+  recordBigBrainDocumentConflict,
+  replaceBigBrainDocumentWithDisk,
+  scheduleBigBrainAutosave,
+  type BigBrainDocumentState,
+} from "./bigBrainDocumentState.ts";
 import {
   BigBrainPreviewPanel,
   buildBigBrainPreview,
@@ -147,8 +163,33 @@ export function BigBrainShell({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [sourceDraft, setSourceDraft] = useState(sourcePath);
+  const [documents, setDocumentsState] = useState(() =>
+    createBigBrainDocumentState(corpus.files),
+  );
+  const documentsRef = useRef(documents);
+  const savingIdsRef = useRef(new Set<string>());
+  const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
+
+  const updateDocuments = useCallback(
+    (update: (current: BigBrainDocumentState) => BigBrainDocumentState) => {
+      setDocumentsState((current) => {
+        const next = update(current);
+        documentsRef.current = next;
+        return next;
+      });
+    },
+    [],
+  );
 
   useEffect(() => setSourceDraft(sourcePath), [sourcePath]);
+  useEffect(() => {
+    updateDocuments((current) =>
+      reconcileBigBrainDocuments(current, corpus.files),
+    );
+  }, [corpus.files, updateDocuments]);
 
   const selectedFile = useMemo(
     () => corpus.files.find((file) => file.id === selectedDocumentId) ?? null,
@@ -184,6 +225,126 @@ export function BigBrainShell({
       }),
     [activeScopeId, corpus, previewNodeId, selectedDocumentId, view],
   );
+
+  const persistDocument = useCallback(
+    async (documentId: string, overwrite = false) => {
+      const file = corpus.files.find(
+        (candidate) => candidate.id === documentId,
+      );
+      const document = documentsRef.current.files[documentId];
+      if (
+        !file ||
+        !document ||
+        !isEditableBigBrainFile(file) ||
+        savingIdsRef.current.has(documentId) ||
+        (!document.dirty && !overwrite)
+      ) {
+        return;
+      }
+
+      savingIdsRef.current.add(documentId);
+      setSavingIds(new Set(savingIdsRef.current));
+      setSaveErrors((current) => {
+        if (!(documentId in current)) return current;
+        const next = { ...current };
+        delete next[documentId];
+        return next;
+      });
+      try {
+        const result = await persistBigBrainDocument(
+          document,
+          sourcePath,
+          file,
+          overwrite,
+          { read: readCortexFile, write: writeCortex },
+        );
+        if (result.status === "conflict") {
+          updateDocuments((current) =>
+            recordBigBrainDocumentConflict(
+              current,
+              documentId,
+              result.diskContent,
+            ),
+          );
+          return;
+        }
+        updateDocuments((current) =>
+          acknowledgeBigBrainDocumentSave(
+            current,
+            documentId,
+            result.savedContent,
+          ),
+        );
+      } catch (error) {
+        setSaveErrors((current) => ({
+          ...current,
+          [documentId]: error instanceof Error ? error.message : String(error),
+        }));
+      } finally {
+        savingIdsRef.current.delete(documentId);
+        setSavingIds(new Set(savingIdsRef.current));
+      }
+    },
+    [corpus.files, sourcePath, updateDocuments],
+  );
+
+  const loadDiskDocument = useCallback(
+    async (documentId: string) => {
+      const file = corpus.files.find(
+        (candidate) => candidate.id === documentId,
+      );
+      if (!file || savingIdsRef.current.has(documentId)) return;
+      savingIdsRef.current.add(documentId);
+      setSavingIds(new Set(savingIdsRef.current));
+      try {
+        const diskContent = await readCortexFile(sourcePath, file.path);
+        updateDocuments((current) =>
+          replaceBigBrainDocumentWithDisk(current, documentId, diskContent),
+        );
+        setSaveErrors((current) => {
+          if (!(documentId in current)) return current;
+          const next = { ...current };
+          delete next[documentId];
+          return next;
+        });
+      } catch (error) {
+        setSaveErrors((current) => ({
+          ...current,
+          [documentId]: error instanceof Error ? error.message : String(error),
+        }));
+      } finally {
+        savingIdsRef.current.delete(documentId);
+        setSavingIds(new Set(savingIdsRef.current));
+      }
+    },
+    [corpus.files, sourcePath, updateDocuments],
+  );
+
+  const autosaveDocumentIds = useMemo(
+    () =>
+      corpus.files
+        .filter((file) => {
+          const document = documents.files[file.id];
+          return (
+            isEditableBigBrainFile(file) &&
+            document?.dirty &&
+            !document.conflict
+          );
+        })
+        .map((file) => file.id),
+    [corpus.files, documents],
+  );
+
+  useEffect(() => {
+    if (autosaveDocumentIds.length === 0) return;
+    return scheduleBigBrainAutosave(() => {
+      void (async () => {
+        for (const documentId of autosaveDocumentIds) {
+          await persistDocument(documentId);
+        }
+      })();
+    });
+  }, [autosaveDocumentIds, persistDocument]);
 
   useEffect(() => {
     if (
@@ -376,15 +537,35 @@ export function BigBrainShell({
         <main className="relative min-w-0 flex-1 bg-background">
           {view === "editor" ? (
             selectedFile ? (
-              <BigBrainDocument
-                file={selectedFile}
-                corpus={corpus}
-                vaultPath={sourcePath}
-                mode={documentMode}
-                onModeChange={setDocumentMode}
-                onBackToGraph={() => setView("graph")}
-                onWikiLinkPreview={previewNode}
-              />
+              documents.files[selectedFile.id] ? (
+                <BigBrainDocument
+                  file={selectedFile}
+                  mode={documentMode}
+                  documentState={documents.files[selectedFile.id]}
+                  saving={savingIds.has(selectedFile.id)}
+                  saveError={saveErrors[selectedFile.id]}
+                  onModeChange={setDocumentMode}
+                  onBackToGraph={() => setView("graph")}
+                  onDraftChange={(content) => {
+                    updateDocuments((current) =>
+                      editBigBrainDocument(current, selectedFile.id, content),
+                    );
+                    setSaveErrors((current) => {
+                      if (!(selectedFile.id in current)) return current;
+                      const next = { ...current };
+                      delete next[selectedFile.id];
+                      return next;
+                    });
+                  }}
+                  onSave={() => void persistDocument(selectedFile.id)}
+                  onUseDisk={() => void loadDiskDocument(selectedFile.id)}
+                  onOverwrite={() =>
+                    void persistDocument(selectedFile.id, true)
+                  }
+                />
+              ) : (
+                <EmptyDocument />
+              )
             ) : (
               <EmptyDocument />
             )
