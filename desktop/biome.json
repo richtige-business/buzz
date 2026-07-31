@@ -1,6 +1,10 @@
 {
   "extends": ["../biome.json"],
   "files": {
-    "includes": ["**", "!public/brain-model.json"]
+    "includes": [
+      "**",
+      "!public/brain-model.json",
+      "!public/big-brain-model.json"
+    ]
   }
 }

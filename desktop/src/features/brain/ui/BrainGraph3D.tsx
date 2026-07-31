@@ -6,6 +6,11 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { NodeKind } from "@/features/brain/engine";
 import type { BrainGraph } from "@/features/brain/lib/buildBrainGraph";
 
+export {
+  BigBrainView3D,
+  type BigBrainView3DProps,
+} from "../port/BigBrainView3D.tsx";
+
 const BRAIN_MODEL_URL = "/brain-model.json";
 const HUB_COLOR = "#94a3b8";
 
