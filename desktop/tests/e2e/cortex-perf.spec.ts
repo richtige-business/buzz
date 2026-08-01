@@ -3,9 +3,17 @@ import { expect, test } from "@playwright/test";
 import { installMockBridge } from "../helpers/bridge";
 
 // The budgets from the spec. A regression here is a failing build, not a
-// judgement call. The mock vault is 622 documents, matching the real Cortex.
+// judgement call.
+//
+// Each budget is measured from an already-mounted screen, never from a cold
+// page load: the first spec after a build pays for fonts, chunks and assets,
+// which has nothing to do with the tree and makes the gate order-dependent.
 const BUDGET_MS = {
-  treeInteractive: 3000,
+  /** Screen mounted -> first row painted. */
+  treeInteractive: 1500,
+  /** Brain clicked -> its 600 documents flattened and painted. */
+  expandBrain: 1500,
+  /** Document clicked -> content painted. */
   openDocument: 1000,
 };
 
@@ -25,10 +33,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("the Cortex tree is interactive within budget", async ({ page }) => {
-  const started = Date.now();
   await page.goto("/#/brain");
-
+  // The screen shell is up; everything after this is the tree's own cost.
   await expect(page.getByTestId("cortex-screen")).toBeVisible();
+
+  const started = Date.now();
   await expect(page.locator(ROW).first()).toBeVisible();
   expect(Date.now() - started).toBeLessThan(BUDGET_MS.treeInteractive);
 
@@ -43,8 +52,10 @@ test("expanding a 600-document brain keeps the DOM small", async ({ page }) => {
 
   // The first brain holds 600 documents; expanding it flattens them all into
   // the row list. Only the visible window may reach the DOM.
+  const started = Date.now();
   await page.locator(ROW).first().click();
   await expect(page.getByText("Products Note 001")).toBeVisible();
+  expect(Date.now() - started).toBeLessThan(BUDGET_MS.expandBrain);
 
   expect(await page.locator(ROW).count()).toBeLessThan(MAX_DOM_ROWS);
 
