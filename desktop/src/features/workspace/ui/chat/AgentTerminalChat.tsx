@@ -19,6 +19,7 @@ import type {
   WorkspaceChat,
 } from "@/features/workspace/model/workspaceChats";
 import type { Channel, RelayEvent } from "@/shared/api/types";
+import { KIND_AGENT_TOOL_ACTIVITY } from "@/shared/constants/kinds";
 import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import {
   HOME_COMPOSER_TOOLS as CHAT_COMPOSER_TOOLS,
@@ -110,6 +111,14 @@ export function AgentTerminalChat({
           : { role: "user" as const, text: event.content },
       );
   }, [agent?.pubkey, channel, chat.turns, messagesQuery.data]);
+  const durableToolActivities = React.useMemo(
+    () =>
+      (messagesQuery.data ?? [])
+        .filter((event) => event.kind === KIND_AGENT_TOOL_ACTIVITY)
+        .map(parseDurableToolActivity)
+        .filter((activity): activity is DurableToolActivity => activity !== null),
+    [messagesQuery.data],
+  );
 
   return (
     <div
@@ -236,6 +245,21 @@ export function AgentTerminalChat({
                 {liveItems.map((item) => (
                   <LiveAgentActivity item={item} key={item.id} />
                 ))}
+                {durableToolActivities.map((activity) => (
+                  <div
+                    className="rounded-xl border border-border bg-muted/40 p-3 text-xs"
+                    data-testid="terminal-durable-tool-call"
+                    key={activity.toolCallId}
+                  >
+                    <p className="font-medium text-foreground">{activity.title}</p>
+                    <p className="mt-1 text-muted-foreground">{activity.status}</p>
+                    {activity.result ? (
+                      <p className="mt-2 whitespace-pre-wrap text-muted-foreground">
+                        {activity.result}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
               </div>
             </section>
 
@@ -315,6 +339,30 @@ function isRenderableChatMessage(event: RelayEvent): boolean {
   // this focused surface shows only authored prose. Durable tool activity is
   // merged as a dedicated block by AgentConversationTimeline in the next step.
   return event.content.trim().length > 0 && (event.kind === 1 || event.kind === 9);
+}
+
+type DurableToolActivity = {
+  toolCallId: string;
+  title: string;
+  status: string;
+  result: string;
+};
+
+function parseDurableToolActivity(event: RelayEvent): DurableToolActivity | null {
+  try {
+    const value = JSON.parse(event.content) as Partial<DurableToolActivity>;
+    if (
+      typeof value.toolCallId !== "string" ||
+      typeof value.title !== "string" ||
+      typeof value.status !== "string" ||
+      typeof value.result !== "string"
+    ) {
+      return null;
+    }
+    return value as DurableToolActivity;
+  } catch {
+    return null;
+  }
 }
 
 /** Tool calls render as blocks — never as raw text. */
