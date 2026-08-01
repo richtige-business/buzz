@@ -2128,6 +2128,27 @@ async fn ingest_event_inner(
             channel_type_str.parse().map_err(|_| {
                 IngestError::Rejected(format!("invalid channel_type: {channel_type_str}"))
             })?;
+        // Personal-agent chats opt in explicitly. An empty metadata tag clears
+        // the classification when a private chat becomes a shared channel.
+        let conversation_kind = event
+            .tags
+            .iter()
+            .find_map(|t| {
+                if t.kind().to_string() == "conversation_kind" {
+                    t.content().map(|s| s.to_string())
+                } else {
+                    None
+                }
+            })
+            .filter(|value| !value.is_empty())
+            .map(|value| {
+                value
+                    .parse::<buzz_db::channel::ChannelConversationKind>()
+                    .map_err(|_| {
+                        IngestError::Rejected(format!("invalid conversation_kind: {value}"))
+                    })
+            })
+            .transpose()?;
 
         if let Some(client_uuid) = channel_id {
             let name = create_name.unwrap_or_default();
@@ -2146,7 +2167,7 @@ async fn ingest_event_inner(
             let actor_bytes = event.pubkey.to_bytes().to_vec();
             let (_, was_created) = state
                 .db
-                .create_channel_with_id(
+                .create_channel_with_id_and_conversation_kind(
                     tenant.community(),
                     client_uuid,
                     name,
@@ -2155,6 +2176,7 @@ async fn ingest_event_inner(
                     description.as_deref(),
                     &actor_bytes,
                     ttl_seconds,
+                    conversation_kind,
                 )
                 .await
                 .map_err(|e| IngestError::Internal(format!("error: {e}")))?;
