@@ -57,7 +57,11 @@ export function readStoredFilter(): ProjectsFilter {
       value === "agents" ||
       value === "users"
       ? value
-      : "all";
+      : // The project list is the subject of this screen, so it is what the
+        // screen opens on. The Overview dashboard sat here before and meant
+        // /projects greeted you with tiles and a feed instead of your
+        // projects — one click away from the thing you came for.
+        "repositories";
   } catch {
     return "all";
   }

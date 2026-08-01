@@ -59,8 +59,11 @@ export function ProjectsToolbar({
     label: string;
     value: ProjectsFilter;
   }> = [
-    { label: "Overview", value: "all" },
+    // Repositories leads: it is the project list, which is what this screen is
+    // about. Overview is a dashboard over those projects and therefore comes
+    // after the thing it summarises.
     { label: "Repositories", value: "repositories" },
+    { label: "Overview", value: "all" },
     { label: "Pull Requests", value: "prs" },
     { label: "Issues", value: "issues" },
   ];
@@ -79,7 +82,7 @@ export function ProjectsToolbar({
               aria-pressed={filter === option.value}
               className={cn(
                 "relative h-full shrink-0 gap-1.5 rounded-none px-2.5 text-base leading-5 tracking-tight text-muted-foreground after:absolute after:inset-x-2.5 after:bottom-0 after:h-0.5 after:bg-current after:opacity-0 after:transition-opacity after:content-[''] hover:bg-transparent hover:text-foreground hover:after:opacity-100",
-                option.value === "all" && "pl-0 after:left-0",
+                option.value === "repositories" && "pl-0 after:left-0",
                 filter === option.value && SELECTED_MENU_ITEM_CLASSES,
               )}
               key={option.value}

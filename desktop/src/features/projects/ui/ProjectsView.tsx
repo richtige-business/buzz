@@ -499,22 +499,11 @@ export function ProjectsView() {
       </div>
     );
 
+  // Sorting lives in the header bar only. This row carried a second sort
+  // control that changed the same state — two controls for one value, sitting
+  // a few centimetres apart and disagreeing on their own labels.
   const listControls = (
     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="sr-only">Sort projects</span>
-        <select
-          className="h-8 rounded-md bg-transparent px-2 text-xs text-foreground outline-hidden hover:bg-muted/50 focus:ring-1 focus:ring-ring"
-          onChange={(event) =>
-            handleSortChange(event.target.value as ProjectsSort)
-          }
-          value={sort}
-        >
-          <option value="updated">Recent activity</option>
-          <option value="created">Created date</option>
-          <option value="name">Name</option>
-        </select>
-      </label>
       <ProjectsViewModeToggle
         onViewModeChange={handleViewModeChange}
         viewMode={viewMode}
