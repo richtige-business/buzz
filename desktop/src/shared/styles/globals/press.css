@@ -1,0 +1,68 @@
+/**
+ * Press feedback.
+ *
+ * Before this, nothing in the app answered a click. Buttons carried
+ * `transition-colors` and no `:active` state at all, so a press produced a
+ * colour change at best and, on the glass surfaces, nothing at all.
+ *
+ * The feel is two different motions, not one:
+ *
+ *   - Press down is fast and does not overshoot. A finger meeting a surface
+ *     stops when it lands.
+ *   - Release springs back past its resting size and settles. That overshoot
+ *     is the part that reads as physical, and it is what "the button jumps"
+ *     actually describes.
+ *
+ * One curve cannot do both, which is why the duration and easing are swapped
+ * on `:active` rather than shared.
+ *
+ * Transform only — no layout properties — so this stays on the compositor.
+ */
+
+@layer components {
+  :root {
+    /*
+     * Overshooting back-out. NOT in DIRECTION > Motion vocabulary, which names
+     * two curves: --ease-organic for living things and --ease-ui for interface
+     * (expo-out, no overshoot). A press that springs needs to pass its resting
+     * value, which neither can express, so this is a third curve and an
+     * addition to the lock rather than something derived from it. It is
+     * deliberately confined to press feedback; using it for anything else
+     * would make it a general-purpose curve by the back door.
+     */
+    --buzz-ease-press: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --buzz-duration-press-in: 70ms;
+    --buzz-duration-press-out: 300ms;
+    --buzz-press-scale: 0.965;
+  }
+
+  .buzz-press {
+    transform: scale(1);
+    transition: transform var(--buzz-duration-press-out) var(--buzz-ease-press);
+    /* Keeps the scaled text off fractional pixels while the spring settles. */
+    backface-visibility: hidden;
+  }
+
+  .buzz-press:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(var(--buzz-press-scale));
+    transition-duration: var(--buzz-duration-press-in);
+    transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+
+  /*
+   * Cards press less than buttons. A 4% dip on a 320px card is a shove; the
+   * same percentage on a 36px button is a tap. Scale is relative, perceived
+   * displacement is not.
+   */
+  .buzz-press-surface {
+    --buzz-press-scale: 0.99;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .buzz-press,
+    .buzz-press:active:not(:disabled):not([aria-disabled="true"]) {
+      transform: none;
+      transition: none;
+    }
+  }
+}
