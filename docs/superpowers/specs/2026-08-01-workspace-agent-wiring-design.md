@@ -67,14 +67,18 @@ A new `useWorkspaceAgents()` hook owns the mapping:
 
 ```ts
 type WorkspaceAgent = {
-  id: string;           // ManagedAgent id
-  personaId: string;    // builtin:fizz | builtin:honey | builtin:bumble
-  name: string;         // display name — de-branded
-  tone: string;         // derived, not authored
-  online: boolean;      // status === "running"
-  conductor: boolean;   // personaId === CONDUCTOR_PERSONA_ID
+  id: string;         // persona ID — the selection key
+  pubkey: string;     // ManagedAgent identity, for operations
+  name: string;       // display name — de-branded
+  tone: string;       // derived, not authored
+  online: boolean;    // status === "running"
+  conductor: boolean; // id === CONDUCTOR_PERSONA_ID
 };
 ```
+
+`ManagedAgent` has no `id` field — it is keyed by `pubkey`. The persona ID is
+the selection key instead, because `WorkspaceShellContext` persists
+`activeAgentId` and a pubkey is stable across neither relays nor reinstalls.
 
 It resolves the roster through the existing
 `pickWelcomeTeamStarterAgentForRelay`, preserving `WELCOME_TEAM_STARTERS`
@@ -190,7 +194,7 @@ records, so it is present on first paint or genuinely absent.
 |---|---|---|
 | `onboarding/ui/WelcomeKickoffStage.tsx` | Three starter PNGs | `GalaxyOrb`, tinted by persona |
 | `onboarding/ui/CommunityOnboardingFlow.tsx` | `STARTER_AVATARS` PNG map | Same |
-| `onboarding/ui/LandingBees.tsx` | Decorative bees | Orbs |
+| `onboarding/ui/LandingBees.tsx` | ~30 scattered `FlappingBee` marks | **Unchanged — open decision** |
 | `onboarding/welcomeCanvas.ts` | Names Fizz, Honey and Bumble in prose | Conductor, Research, Builder |
 | `public/onboarding/starter-team/*.png` | Three bee images | Deleted |
 | `shared/ui/buzz-logo/FlappingBee.tsx` | Buzz loader logo | **Unchanged** |
@@ -198,6 +202,13 @@ records, so it is present on first paint or genuinely absent.
 `FlappingBee` is product identity, not an agent depiction. Removing it means
 the app stops being Buzz — a decision that belongs to a rebrand, not to this
 change.
+
+`LandingBees` is the same call. It renders a fixed scatter of roughly thirty
+`FlappingBee` marks: ambient brand decoration built from the logo, not a
+depiction of any agent. An earlier draft of this spec listed it for conversion,
+which contradicted the rule above. The rule wins — agent depictions become
+orbs, brand marks do not. Converting it is a rebrand decision and belongs with
+`FlappingBee`, so it is called out for a human rather than folded in silently.
 
 Persona avatar records that still hold a bee PNG are not rewritten here. The
 workspace renders orbs from persona identity and ignores `avatarUrl`;
