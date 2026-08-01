@@ -3,7 +3,6 @@ import { Plus } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
 import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
-import { buildDraftChat } from "@/features/workspace/model/workspaceChats";
 import { AgentTerminalChat } from "@/features/workspace/ui/chat/AgentTerminalChat";
 import { WorkspaceHeroOrbLayer } from "@/features/workspace/ui/dashboard/WorkspaceHeroOrbLayer";
 import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
@@ -163,7 +162,19 @@ function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
       data-testid="workspace-chat-panel"
     >
       <AgentTerminalChat
-        chat={buildDraftChat(pendingChat.id, pendingChat.prompts)}
+        chat={{
+          id: pendingChat.channel?.id ?? "creating-personal-chat",
+          title: pendingChat.title,
+          agentId: pendingChat.agent.id,
+          status:
+            pendingChat.phase === "error"
+              ? pendingChat.error ?? "Could not start chat"
+              : pendingChat.phase === "creating"
+                ? "Starting agent chat…"
+                : "Connected",
+          turns: [],
+        }}
+        channel={pendingChat.channel}
         composer={composer}
         onClose={endChat}
         variant="overlay"

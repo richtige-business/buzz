@@ -147,7 +147,11 @@ export function HomeDashboard() {
   // The conversation opens above this composer instead of navigating away, and
   // the composer keeps feeding it — so the dashboard stays in place and the
   // hero orb can fly into the window header.
-  const openPersonalChat = (prompt: string) => sendChatPrompt(prompt);
+  const openPersonalChat = (prompt: string) => {
+    if (agent) {
+      sendChatPrompt(prompt, agent);
+    }
+  };
 
   return (
     <WorkspaceDashboardLayout

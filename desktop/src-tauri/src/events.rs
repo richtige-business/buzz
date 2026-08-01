@@ -147,6 +147,7 @@ pub fn build_create_channel(
     channel_type: &str,
     about: Option<&str>,
     ttl_seconds: Option<i32>,
+    conversation_kind: Option<&str>,
 ) -> Result<EventBuilder, String> {
     let name = buzz_sdk_pkg::canonical_channel_name(name);
     if name.trim().is_empty() {
@@ -163,6 +164,12 @@ pub fn build_create_channel(
     }
     if let Some(ttl) = ttl_seconds {
         tags.push(tag(vec!["ttl", &ttl.to_string()])?);
+    }
+    if let Some(kind) = conversation_kind {
+        if kind != "personal_agent" {
+            return Err(format!("invalid conversation_kind: {kind}"));
+        }
+        tags.push(tag(vec!["conversation_kind", kind])?);
     }
     Ok(EventBuilder::new(Kind::Custom(9007), "").tags(tags))
 }
@@ -189,9 +196,10 @@ pub fn build_update_channel(
     about: Option<&str>,
     visibility: Option<&str>,
     ttl: Option<Option<i32>>,
+    conversation_kind: Option<Option<&str>>,
 ) -> Result<EventBuilder, String> {
-    if name.is_none() && about.is_none() && visibility.is_none() && ttl.is_none() {
-        return Err("at least one of name, about, visibility, or ttl must be provided".into());
+    if name.is_none() && about.is_none() && visibility.is_none() && ttl.is_none() && conversation_kind.is_none() {
+        return Err("at least one channel field must be provided".into());
     }
     if let Some(v) = visibility {
         if v != "open" && v != "private" {
@@ -216,6 +224,13 @@ pub fn build_update_channel(
         match ttl {
             Some(secs) => tags.push(tag(vec!["ttl", &secs.to_string()])?),
             None => tags.push(tag(vec!["ttl", ""])?),
+        }
+    }
+    if let Some(conversation_kind) = conversation_kind {
+        match conversation_kind {
+            Some("personal_agent") => tags.push(tag(vec!["conversation_kind", "personal_agent"])?),
+            Some(other) => return Err(format!("invalid conversation_kind: {other}")),
+            None => tags.push(tag(vec!["conversation_kind", ""])?),
         }
     }
     Ok(EventBuilder::new(Kind::Custom(9002), "").tags(tags))
@@ -853,8 +868,41 @@ mod tests {
     #[test]
     fn channel_builders_reject_hash_only_names() {
         let channel_id = Uuid::new_v4();
-        assert!(build_create_channel(channel_id, "###", "open", "stream", None, None).is_err());
-        assert!(build_update_channel(channel_id, Some("###"), None, None, None).is_err());
+        assert!(build_create_channel(channel_id, "###", "open", "stream", None, None, None).is_err());
+        assert!(build_update_channel(channel_id, Some("###"), None, None, None, None).is_err());
+    }
+
+    #[test]
+    fn personal_agent_channel_builders_emit_and_clear_classification() {
+        let channel_id = Uuid::new_v4();
+        let created = build_create_channel(
+            channel_id,
+            "Personal agent",
+            "private",
+            "stream",
+            None,
+            None,
+            Some("personal_agent"),
+        )
+        .unwrap();
+        let created_tags = created.tags.to_vec();
+        assert!(created_tags.iter().any(|tag| {
+            tag.as_slice() == ["conversation_kind", "personal_agent"]
+        }));
+
+        let promoted = build_update_channel(
+            channel_id,
+            None,
+            None,
+            None,
+            None,
+            Some(None),
+        )
+        .unwrap();
+        let promoted_tags = promoted.tags.to_vec();
+        assert!(promoted_tags
+            .iter()
+            .any(|tag| tag.as_slice() == ["conversation_kind", ""]));
     }
     /// Builder layout regression for the NIP-IA owner-of-agent archive flow.
     /// Compares against `docs/nips/NIP-IA.md` §Vector 1.

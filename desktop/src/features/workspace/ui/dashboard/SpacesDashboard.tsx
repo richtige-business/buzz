@@ -180,7 +180,11 @@ export function SpacesDashboard() {
     <WorkspaceDashboardLayout
       composer={
         <WorkspaceComposer
-          onSubmit={sendChatPrompt}
+          onSubmit={(prompt) => {
+            if (conductor) {
+              sendChatPrompt(prompt, conductor);
+            }
+          }}
           placeholder={
             pendingChat
               ? `Message ${conductor?.name ?? "your agents"} …`
