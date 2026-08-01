@@ -37,32 +37,26 @@
   }
 
   /*
-   * The light the glass refracts. Deep-blue depth layers from DIRECTION >
-   * Palette (--depth-1 / --depth-2), which the lock defines as canvas rather
-   * than decoration — so this stays inside the rule that chroma means agent
-   * presence. Once orbs are on the canvas, their glow lands on top of this and
-   * the glass gets its real source.
+   * What the glass refracts: an achromatic near-black field, darker than the
+   * canvas rather than lighter. It started as the deep-blue depth layers from
+   * DIRECTION > Palette, which read as a colour cast nobody had asked for -
+   * and DIRECTION is plainer than that compromise was: canvas, surfaces and
+   * chrome are achromatic, chroma means an agent is present. Black obeys the
+   * rule the blue was bending.
+   *
+   * It stays a field rather than nothing, because a panel with genuinely flat
+   * darkness behind it has nothing to refract and reads as a grey rectangle.
+   * When orbs reach this canvas their glow becomes the real light source and
+   * this drops back to being the floor.
    *
    * Dark only. On the light theme there is no darkness for a glow to sit in,
    * and the field would read as a stain.
    */
   .dark .buzz-depth-field {
     background:
-      radial-gradient(
-        58% 52% at 16% 8%,
-        oklch(46% 0.095 263.3 / 0.85),
-        transparent 68%
-      ),
-      radial-gradient(
-        46% 42% at 88% 26%,
-        oklch(40% 0.082 263.7 / 0.7),
-        transparent 70%
-      ),
-      radial-gradient(
-        42% 38% at 62% 88%,
-        oklch(36% 0.075 263.7 / 0.55),
-        transparent 72%
-      );
+      radial-gradient(58% 52% at 16% 8%, oklch(0% 0 0 / 0.55), transparent 68%),
+      radial-gradient(46% 42% at 88% 26%, oklch(0% 0 0 / 0.42), transparent 70%),
+      radial-gradient(42% 38% at 62% 88%, oklch(0% 0 0 / 0.32), transparent 72%);
   }
 
   .buzz-glass {
