@@ -49,15 +49,22 @@ export function WorkspacePageShell({
     >
       <WorkspaceSurfaceBars />
 
-      <div className="mx-auto w-full max-w-5xl px-[7.5%] pb-14 pt-6">
-        <div className="mb-7 flex items-end justify-between gap-4">
-          <div>
-            <h2 className="mb-1 text-xl font-medium tracking-tight text-foreground">
+      {/* Same light source as Projects and the Dashboard. */}
+      <div aria-hidden="true" className="buzz-depth-field" />
+      <div className="relative z-10 mx-auto w-full max-w-5xl px-[7.5%] pb-14 pt-6">
+        {/* Stacks below lg, not md. Tailwind breakpoints measure the window,
+            but what constrains this header is the content area — the sidebar
+            takes ~300px of it. At a 900px window md: is long since active
+            while the description only has ~130px, which wrapped one sentence
+            onto eight lines. */}
+        <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <h2 className="mb-1 font-serif text-2xl text-foreground tracking-tight">
               {title}
             </h2>
             <p className="text-xs text-muted-foreground">{description}</p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {showScopeFilter ? <WorkspaceScopeFilter /> : null}
             {actions}
           </div>

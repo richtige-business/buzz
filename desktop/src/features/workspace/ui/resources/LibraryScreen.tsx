@@ -7,6 +7,7 @@ import {
   Table2,
 } from "lucide-react";
 
+import { AgentOrb } from "@/features/agents/ui/AgentOrb";
 import { Button } from "@/shared/ui/button";
 import {
   LIBRARY_ENTRIES,
@@ -57,11 +58,14 @@ export function LibraryScreen() {
     >
       <WorkspaceTabs onValueChange={setTab} tabs={TABS} value={tab} />
 
-      <div className="grid grid-cols-[36px_1fr_150px_70px_28px] items-center border-b border-border pb-2 text-2xs text-muted-foreground">
+      <div className="grid grid-cols-[36px_1fr_150px_92px_28px] items-center border-b border-border pb-2 text-2xs text-muted-foreground">
         <span />
         <span>Name</span>
         <span>Modified</span>
-        <span>Size</span>
+        {/* Size was here. On a screen about what the agents know, how many
+            kilobytes a file occupies is the least useful thing we can say
+            about it — and it is the column every file browser already has. */}
+        <span>Read by</span>
         <span />
       </div>
 
@@ -69,7 +73,7 @@ export function LibraryScreen() {
         const Icon = KIND_ICON[entry.kind];
         return (
           <div
-            className="grid grid-cols-[36px_1fr_150px_70px_28px] items-center border-b border-border/60 py-3 text-xs text-muted-foreground"
+            className="buzz-press buzz-press-surface grid grid-cols-[36px_1fr_150px_92px_28px] items-center rounded-lg border-border/60 border-b px-1 py-3 text-muted-foreground text-xs transition-colors hover:bg-foreground/[0.04]"
             data-testid="workspace-library-row"
             key={entry.name}
           >
@@ -80,7 +84,17 @@ export function LibraryScreen() {
               {entry.name}
             </span>
             <span>{entry.modified}</span>
-            <span>{entry.size}</span>
+            <span className="flex items-center -space-x-1.5">
+              {entry.readers.map((identity) => (
+                <AgentOrb
+                  identity={identity}
+                  key={identity}
+                  label={`Read by ${identity}`}
+                  size={22}
+                  state="idle"
+                />
+              ))}
+            </span>
             <Button className="size-7" size="icon" variant="ghost">
               <MoreHorizontal className="size-3.5" />
             </Button>
