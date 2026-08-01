@@ -546,6 +546,27 @@ const LEGACY_BUILTIN_AVATARS: &[LegacyBuiltInAvatar<'static>] = &[
         sanitized_media_sha256: "9f798c61f8965b80beb808f505feb0a5b33726545188ea8212cc9ab22d05f0b6",
         persona_content_hash: "544a73f9106a3c8848b0f308b7a8b6f95077ac8deccdb9ed5552caa833d66c95",
     },
+    // Generation 2: the cartoon-bee PNGs, superseded by the orb SVGs. The
+    // entries above stay so an install that never opened the app between the
+    // two generations is still recognised and converges in one step.
+    LegacyBuiltInAvatar {
+        persona_id: "builtin:fizz",
+        data_url_sha256: "6cdf8c338d27ef3c9dd68cf4839f3d62dec2298e2d4e07b851f26f8ba289b377",
+        sanitized_media_sha256: "e6025a21c864750f4b3828c9035bafdbe68ec73bd247745c78309b82fedcbed5",
+        persona_content_hash: "12849a2b2b2ec62358b6cef272ad2e4cc64d743eaa4a59dd85bd2c2a99ff9bc9",
+    },
+    LegacyBuiltInAvatar {
+        persona_id: "builtin:bumble",
+        data_url_sha256: "9e1e841a76069202474393b786ada0628d90711703f8ba96c9ecee84a1c6a593",
+        sanitized_media_sha256: "99d32de5791ec07db70c761db30fd145422e6c8200ba8d189363c3ce53273758",
+        persona_content_hash: "65613ee3d2e865e6a549d5b7302d37feb74d6156e2a31b2f6e2cedbac6961e25",
+    },
+    LegacyBuiltInAvatar {
+        persona_id: "builtin:honey",
+        data_url_sha256: "7b51bb3e353aed13b5d6a01d0ad9aa58d63b6bb347f2ed6ee891e7af6149febe",
+        sanitized_media_sha256: "4a64f32d2375ccfe44c0880416bc72b809b055f0fb7d9dddeb8bb3dd6b80c297",
+        persona_content_hash: "9e39bebe15af9355dd0897e1d0be34eecd9b164788c591479b00a4047c1b3139",
+    },
 ];
 
 struct LegacyAvatarMatch<'a> {
@@ -677,21 +698,28 @@ fn legacy_avatar_match<'a>(
         .get("persona_id")
         .and_then(serde_json::Value::as_str)
         .or_else(|| record.get("slug").and_then(serde_json::Value::as_str))?;
-    let metadata = legacy_avatars
-        .iter()
-        .find(|legacy| legacy.persona_id == persona_id)?;
     let current_avatar = record
         .get("avatar_url")
         .and_then(serde_json::Value::as_str)?;
-    let matches_data_url =
-        hex::encode(Sha256::digest(current_avatar.as_bytes())) == metadata.data_url_sha256;
-    let matches_uploaded_media = uploaded_media_sha256(current_avatar)
-        .is_some_and(|sha256| sha256 == metadata.sanitized_media_sha256);
-    (matches_data_url || matches_uploaded_media).then(|| LegacyAvatarMatch {
-        persona_id: persona_id.to_string(),
-        metadata,
-        was_uploaded: matches_uploaded_media,
-    })
+    let current_data_url_sha256 = hex::encode(Sha256::digest(current_avatar.as_bytes()));
+    let current_media_sha256 = uploaded_media_sha256(current_avatar);
+    // A persona may appear once per superseded generation. An install that
+    // skipped a generation still carries that generation's avatar, so try
+    // every entry for the id rather than only the first.
+    legacy_avatars
+        .iter()
+        .filter(|legacy| legacy.persona_id == persona_id)
+        .find_map(|metadata| {
+            let matches_data_url = current_data_url_sha256 == metadata.data_url_sha256;
+            let matches_uploaded_media = current_media_sha256
+                .as_deref()
+                .is_some_and(|sha256| sha256 == metadata.sanitized_media_sha256);
+            (matches_data_url || matches_uploaded_media).then(|| LegacyAvatarMatch {
+                persona_id: persona_id.to_string(),
+                metadata,
+                was_uploaded: matches_uploaded_media,
+            })
+        })
 }
 
 fn uploaded_media_sha256(avatar_url: &str) -> Option<String> {

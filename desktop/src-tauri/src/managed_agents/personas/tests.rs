@@ -411,3 +411,24 @@ fn fizz_builtin_resolves_to_buzz_agent() {
     );
 }
 
+#[test]
+fn built_in_avatars_are_percent_encoded_inline_orbs() {
+    for (id, tone) in [
+        ("builtin:fizz", "%239270b7"),
+        ("builtin:bumble", "%235d9eb5"),
+        ("builtin:honey", "%237aa276"),
+    ] {
+        let avatar = crate::managed_agents::built_in_persona_avatar_url(id).unwrap();
+        let payload = avatar
+            .strip_prefix("data:image/svg+xml,")
+            .expect("built-in avatars are inline SVG data URIs");
+        // An unencoded `#` truncates the data URI at the first colour, so the
+        // payload must carry none of the characters that need escaping.
+        assert!(
+            !payload.contains(['#', '<', '>', '"']),
+            "{id} avatar is not fully percent-encoded"
+        );
+        assert!(payload.contains(tone), "{id} avatar is not in its tone");
+        assert!(payload.contains("radialGradient"));
+    }
+}
