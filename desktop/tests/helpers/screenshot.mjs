@@ -271,12 +271,23 @@ try {
     await page.waitForTimeout(500);
   }
 
-  // Wait for all CSS/Web animations to finish before capturing.
+  // Wait for CSS/Web animations to settle before capturing.
   // Radix components animate in via CSS — without this, screenshots
   // are taken mid-transition and appear greyed-out or partially rendered.
-  await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((a) => a.finished)),
-  );
+  //
+  // Bounded, and it has to be. Looping animations never resolve `.finished`,
+  // so the unbounded Promise.all this used to be hung the whole helper on any
+  // page carrying one — agent orbs breathe infinitely, and every screen that
+  // shows an agent was unscreenshotable as a result. `waitForAnimations` in
+  // ./animations.ts already raced a ceiling for exactly this reason; this is
+  // the same guard, and the two now agree.
+  await page.evaluate((ceiling) => {
+    const settled = Promise.all(
+      document.getAnimations().map((a) => a.finished.catch(() => undefined)),
+    );
+    const ceilingHit = new Promise((resolve) => setTimeout(resolve, ceiling));
+    return Promise.race([settled.then(() => undefined), ceilingHit]);
+  }, 1000);
 
   const filepath = join(outdir, `${args.name}.png`);
   const clipOpts = args.clip
