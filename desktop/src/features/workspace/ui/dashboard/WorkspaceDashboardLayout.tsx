@@ -39,7 +39,7 @@ export function WorkspaceDashboardLayout({
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
       data-testid="workspace-dashboard"
     >
-      <WorkspaceSurfaceBars />
+      <WorkspaceSurfaceBars showConversationToggle />
 
       <div className="absolute right-5 top-4 z-30">
         <AddWidgetMenu options={widgetOptions} />
