@@ -8,7 +8,8 @@ import {
   Sparkles,
 } from "lucide-react";
 
-import { findWorkspaceAgent } from "@/features/workspace/model/workspaceAgents";
+import { CONDUCTOR_TONE } from "@/features/workspace/model/agentTone";
+import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
 import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import {
   HOME_COMPOSER_TOOLS,
@@ -54,8 +55,9 @@ const PROMPTS = [
  */
 export function HomeDashboard() {
   const { activeAgentId, startChat } = useWorkspaceShell();
-  const agent = findWorkspaceAgent(activeAgentId);
-  const tone = agent?.tone ?? "#9270b7";
+  const { agents, conductor } = useWorkspaceAgents();
+  const agent = agents.find((entry) => entry.id === activeAgentId) ?? conductor;
+  const tone = agent?.tone ?? CONDUCTOR_TONE;
 
   // The conversation pops over the workspace instead of navigating away, so
   // the dashboard stays visible underneath and the hero orb can fly into the
@@ -101,7 +103,7 @@ export function HomeDashboard() {
       title="What should we work on?"
       widgetOptions={WIDGET_OPTIONS}
     >
-      <div className="mt-8 grid grid-cols-[1fr_auto_1fr] items-center gap-8">
+      <div className="mt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-6">
         <div className="flex flex-col gap-3">
           <WorkspaceInsightCard
             body="Three drafts and two agent actions are waiting for your review before they go out."
@@ -133,8 +135,11 @@ export function HomeDashboard() {
           />
         </div>
 
+        {/* Sized to Spaces' orbit zone (150px), which is the composition this
+            dashboard shares a layout with — a taller solo orb read as
+            top-heavy next to it. */}
         <WorkspaceOrbSlot
-          className="size-[196px]"
+          className="size-[150px]"
           id="dashboard"
           testId="workspace-hero-orb"
         />
@@ -145,7 +150,7 @@ export function HomeDashboard() {
             eyebrow="Agent activity"
             footer={
               <>
-                <span>{agent?.name ?? "Personal Conductor"}</span>
+                <span>{agent?.name ?? "Conductor"}</span>
                 <b className="ml-auto font-semibold text-foreground">
                   View runs →
                 </b>

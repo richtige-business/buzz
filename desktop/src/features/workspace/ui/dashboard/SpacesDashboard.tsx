@@ -2,10 +2,8 @@ import { AlertTriangle, Bot, Hash, Layers, Users, Zap } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
-import {
-  CONDUCTOR_AGENT_ID,
-  WORKSPACE_AGENTS,
-} from "@/features/workspace/model/workspaceAgents";
+import { CONDUCTOR_TONE } from "@/features/workspace/model/agentTone";
+import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
 import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import { WorkspaceComposer } from "@/features/workspace/ui/dashboard/WorkspaceComposer";
 import {
@@ -30,6 +28,11 @@ const COMPOSER_TOOLS = [
 /**
  * The orbit: the conductor largest and in front, specialists staggered behind
  * it to either side, exactly as in the reference.
+ *
+ * Four slots for up to four specialists, but the Welcome Team has two
+ * (Research, Builder). Slots are chosen by count via `orbitSlots`, not filled
+ * in array order — two specialists take the pair nearest the conductor
+ * (indices 1 and 2), so they sit symmetrically rather than both landing left.
  */
 const ORBIT = [
   { size: 48, offset: "-translate-x-[132px]", opacity: "opacity-80", z: "z-0" },
@@ -37,6 +40,12 @@ const ORBIT = [
   { size: 56, offset: "translate-x-[76px]", opacity: "opacity-90", z: "z-10" },
   { size: 48, offset: "translate-x-[132px]", opacity: "opacity-80", z: "z-0" },
 ] as const;
+
+/** The `count` slots nearest the conductor, for exactly that many specialists. */
+function orbitSlots(count: number): readonly (typeof ORBIT)[number][] {
+  const start = Math.floor((ORBIT.length - count) / 2);
+  return ORBIT.slice(start, start + count);
+}
 
 /**
  * Spaces — the multi-agent command centre.
@@ -47,14 +56,12 @@ const ORBIT = [
  */
 export function SpacesDashboard() {
   const { activeAgentId, startChat } = useWorkspaceShell();
+  const { agents, conductor } = useWorkspaceAgents();
 
-  const conductor = WORKSPACE_AGENTS.find((agent) => agent.conductor);
-  const tone = conductor?.tone ?? "#9270b7";
-  const specialists = WORKSPACE_AGENTS.filter((agent) => !agent.conductor);
-  const isLensed = activeAgentId !== CONDUCTOR_AGENT_ID;
-  const lensedAgent = WORKSPACE_AGENTS.find(
-    (agent) => agent.id === activeAgentId,
-  );
+  const tone = conductor?.tone ?? CONDUCTOR_TONE;
+  const specialists = agents.filter((agent) => !agent.conductor);
+  const isLensed = conductor != null && activeAgentId !== conductor.id;
+  const lensedAgent = agents.find((agent) => agent.id === activeAgentId);
 
   return (
     <WorkspaceDashboardLayout
@@ -113,7 +120,10 @@ export function SpacesDashboard() {
           data-testid="workspace-orbit"
         >
           {specialists.map((agent, index) => {
-            const slot = ORBIT[index % ORBIT.length];
+            const slot = orbitSlots(specialists.length)[index];
+            if (!slot) {
+              return null;
+            }
             return (
               <div
                 className={cn(

@@ -1,7 +1,7 @@
 import { Bot, MessageSquare, PenTool, Users } from "lucide-react";
 
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
-import { WORKSPACE_AGENTS } from "@/features/workspace/model/workspaceAgents";
+import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
 import { ConversationModeToggle } from "@/features/workspace/ui/ConversationModeToggle";
 
 /**
@@ -56,6 +56,8 @@ export function WorkspaceCanvas() {
  * already carries the Chat/Canvas switch (the personal agent terminal).
  */
 export function WorkspaceCanvasBody() {
+  const { agents } = useWorkspaceAgents();
+
   return (
     <div className="w-full" data-testid="workspace-canvas-body">
       <div className="mx-auto w-full max-w-4xl">
@@ -72,7 +74,7 @@ export function WorkspaceCanvasBody() {
             </p>
           </div>
           <div className="ml-auto flex items-center -space-x-2">
-            {WORKSPACE_AGENTS.slice(0, 4).map((agent) => (
+            {agents.slice(0, 4).map((agent) => (
               <span
                 className="size-6 rounded-full ring-2 ring-background"
                 key={agent.id}
