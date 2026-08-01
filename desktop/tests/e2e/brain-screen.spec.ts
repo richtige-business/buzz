@@ -3,6 +3,12 @@ import { expect, test } from "@playwright/test";
 import { installMockBridge } from "../helpers/bridge";
 
 test.beforeEach(async ({ page }) => {
+  // These tests cover the legacy Big Brain screen. The /brain route now
+  // defaults to the rebuilt Cortex workspace, so pin the setting back.
+  // addInitScript must run before installMockBridge — the bridge triggers mount.
+  await page.addInitScript(() => {
+    window.localStorage.setItem("cortex.newUi", "0");
+  });
   await installMockBridge(page);
 });
 

@@ -2917,6 +2917,107 @@ type MockCortexFile = {
   content: string;
 };
 
+type MockCortexFolder = {
+  id: number;
+  kind: "brain" | "sub_brain";
+  title: string;
+  docIds: number[];
+};
+
+type MockCortexDoc = {
+  id: number;
+  title: string;
+  folderId: number;
+};
+
+/**
+ * A vault the size of the real Cortex, for the performance gate.
+ *
+ * One large brain plus two small ones: expanding the large one puts ~600 rows
+ * in the flat list, which is the only way the explorer's virtualization claim
+ * (< 80 rows in the DOM) can actually be measured. Built once, then cached.
+ */
+let mockCortexIndexCache: {
+  folders: MockCortexFolder[];
+  documents: MockCortexDoc[];
+} | null = null;
+
+function mockCortexIndex() {
+  if (mockCortexIndexCache) return mockCortexIndexCache;
+  const shape: { title: string; count: number }[] = [
+    { title: "Products", count: 600 },
+    { title: "Vision", count: 14 },
+    { title: "Sales", count: 8 },
+  ];
+  const folders: MockCortexFolder[] = [];
+  const documents: MockCortexDoc[] = [];
+  let nextId = 1;
+
+  for (const [index, brain] of shape.entries()) {
+    const folderId = 1000 + index;
+    const docIds: number[] = [];
+    for (let n = 0; n < brain.count; n += 1) {
+      const id = nextId;
+      nextId += 1;
+      docIds.push(id);
+      documents.push({
+        id,
+        // Zero-padded so title sort matches creation order — the assertions
+        // below can then address a known row.
+        title: `${brain.title} Note ${String(n + 1).padStart(3, "0")}`,
+        folderId,
+      });
+    }
+    folders.push({ id: folderId, kind: "brain", title: brain.title, docIds });
+  }
+
+  mockCortexIndexCache = { folders, documents };
+  return mockCortexIndexCache;
+}
+
+function mockCortexTree(folderId: number | null) {
+  const { folders, documents } = mockCortexIndex();
+  if (folderId === null) {
+    return folders.map((folder) => ({
+      id: folder.id,
+      kind: folder.kind,
+      title: folder.title,
+      child_count: folder.docIds.length,
+      has_error: false,
+    }));
+  }
+  return documents
+    .filter((doc) => doc.folderId === folderId)
+    .map((doc) => ({
+      id: doc.id,
+      kind: "document",
+      title: doc.title,
+      child_count: 0,
+      has_error: false,
+    }));
+}
+
+function mockCortexDocMeta(docId: number) {
+  const { folders, documents } = mockCortexIndex();
+  const doc = documents.find((entry) => entry.id === docId);
+  if (!doc) throw new Error(`not found: document ${docId}`);
+  const folder = folders.find((entry) => entry.id === doc.folderId);
+  return {
+    id: doc.id,
+    title: doc.title,
+    breadcrumb: folder ? [folder.title] : [],
+    headings: [{ level: 1, text: doc.title, line: 1 }],
+    tags: [],
+    parse_error: null,
+  };
+}
+
+function mockCortexDocContent(docId: number) {
+  const doc = mockCortexIndex().documents.find((entry) => entry.id === docId);
+  if (!doc) throw new Error(`not found: document ${docId}`);
+  return `# ${doc.title}\n\nGenerated fixture body for the Cortex performance gate.\n`;
+}
+
 /**
  * A compact, canonical Cortex: a root Brain, two top-level Sub-Brains and one
  * nested Project Brain. It gives E2E captures the same anchor and wikilink
@@ -10005,6 +10106,38 @@ export function maybeInstallE2eTauriMocks() {
         mockWatchedCortexPath = path;
         return;
       }
+      // ── Cortex vault index (the rebuilt Brain screen) ──────────────────
+      // The browser has no SQLite and no filesystem. These answer the same
+      // command shapes the Rust index does, from a generated fixture large
+      // enough that the explorer's virtualization is actually exercised.
+      case "cortex_open_vault": {
+        const path = (payload as { path?: string } | null)?.path?.trim();
+        if (!path) throw new Error(`cortex vault not found: ${path ?? ""}`);
+        return {
+          doc_count: mockCortexIndex().documents.length,
+          indexing: false,
+          rebuilt: false,
+        };
+      }
+      case "cortex_tree": {
+        const folderId =
+          (payload as { folderId?: number | null } | null)?.folderId ?? null;
+        return mockCortexTree(folderId);
+      }
+      case "cortex_doc_meta": {
+        const docId = (payload as { docId?: number } | null)?.docId ?? 0;
+        return mockCortexDocMeta(docId);
+      }
+      case "cortex_doc_content": {
+        const docId = (payload as { docId?: number } | null)?.docId ?? 0;
+        return mockCortexDocContent(docId);
+      }
+      case "cortex_backlinks":
+        return [];
+      case "cortex_resolve_link":
+        return null;
+      case "cortex_close_vault":
+        return;
       case "read_relay_brain":
         return [];
       case "get_profile":
