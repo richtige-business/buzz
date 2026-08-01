@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { ReactNode } from "react";
-import { FileText, Maximize2, Minimize2, PenLine, Search } from "lucide-react";
+import { FileText, Maximize2, Minimize2, PenLine, Search, Users } from "lucide-react";
+import { MembersSidebar } from "@/features/channels/ui/MembersSidebar";
 
 import { cn } from "@/shared/lib/cn";
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
@@ -81,6 +82,7 @@ export function AgentTerminalChat({
   const tone = agent?.tone ?? CONDUCTOR_TONE;
   const isCanvas = shell?.conversationMode === "canvas";
   const isOverlay = variant === "overlay";
+  const [membersOpen, setMembersOpen] = React.useState(false);
   usePersonalConversationPromotion(channel);
   const liveTranscript = useAgentTranscript(Boolean(channel), agent?.pubkey);
   const liveItems = React.useMemo(
@@ -187,7 +189,17 @@ export function AgentTerminalChat({
                   {agent?.name ?? "Agent"}
                 </h2>
                 <div className="ml-auto">
-                  <WorkspaceWindowActions onClose={onClose} />
+                  <div className="flex items-center gap-1.5">
+                    {channel ? (
+                      <WorkspaceWindowAction
+                        icon={Users}
+                        isActive={membersOpen}
+                        label="Members"
+                        onSelect={() => setMembersOpen(true)}
+                      />
+                    ) : null}
+                    <WorkspaceWindowActions onClose={onClose} />
+                  </div>
                 </div>
               </header>
 
@@ -299,6 +311,11 @@ export function AgentTerminalChat({
           ) : null}
         </div>
       </div>
+      <MembersSidebar
+        channel={channel}
+        open={membersOpen}
+        onOpenChange={setMembersOpen}
+      />
     </div>
   );
 }
