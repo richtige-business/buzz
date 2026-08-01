@@ -1,12 +1,4 @@
-import {
-  CircleDot,
-  FolderGit2,
-  GitCommit,
-  GitPullRequest,
-  TerminalSquare,
-  Trash2,
-} from "lucide-react";
-import * as React from "react";
+import { CircleDot, FolderGit2, GitCommit, GitPullRequest } from "lucide-react";
 
 import {
   resolveUserLabel,
@@ -22,7 +14,6 @@ import {
   getProjectUpdatedAt,
   relativeTime,
 } from "@/features/projects/lib/projectsViewHelpers";
-import { projectTerminalLabel } from "@/features/projects/ui/useOpenProjectTerminal";
 import {
   PROJECT_LIST_ROW_CLASS,
   PROJECT_LIST_ROW_DATE_CLASS,
@@ -32,23 +23,11 @@ import {
   PROJECT_LIST_ROW_TRAILING_CLASS,
 } from "@/features/projects/ui/projectListRowStyles";
 import { cn } from "@/shared/lib/cn";
-import { normalizePubkey } from "@/shared/lib/pubkey";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/shared/ui/alert-dialog";
 import { Button } from "@/shared/ui/button";
-import { Card } from "@/shared/ui/card";
-import { DropdownMenuItem } from "@/shared/ui/dropdown-menu";
+import { normalizePubkey } from "@/shared/lib/pubkey";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { UserAvatar } from "@/shared/ui/UserAvatar";
-import { ProjectListRowMenu } from "./ProjectListRowMenu";
+import { ProjectActionsMenu, ProjectCardButton } from "./ProjectCardActions";
 
 function ProjectUpdatedLabel({
   profiles,
@@ -263,16 +242,34 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
-export function EmptyState() {
+/**
+ * First-run state. It carries the create action itself rather than pointing at
+ * the header button: this is the whole screen at that moment, and a screen
+ * whose only message is "nothing here" with no way forward is a dead end.
+ */
+export function EmptyState({
+  onCreateProject,
+}: {
+  onCreateProject?: () => void;
+}) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-16 text-center">
       <FolderGit2 className="h-10 w-10 text-muted-foreground/40" />
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">No projects yet</p>
         <p className="text-sm text-muted-foreground">
-          Projects published to this relay will appear here.
+          Create your first project, or publish one to this relay.
         </p>
       </div>
+      {onCreateProject ? (
+        <Button
+          className="h-9 rounded-full px-5 text-sm"
+          onClick={onCreateProject}
+          type="button"
+        >
+          New project
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -293,107 +290,6 @@ export function EmptyFilteredState() {
   );
 }
 
-function ProjectCardButton({
-  project,
-  onOpen,
-}: {
-  project: Project;
-  onOpen: (project: Project) => void;
-}) {
-  return (
-    <button
-      className="absolute inset-0"
-      onClick={() => onOpen(project)}
-      type="button"
-    >
-      <span className="sr-only">View {project.name}</span>
-    </button>
-  );
-}
-
-function ProjectActionsMenu({
-  project,
-  hasLocal,
-  canDelete,
-  disabled,
-  onDelete,
-  onOpenTerminal,
-}: {
-  project: Project;
-  hasLocal: boolean;
-  canDelete: boolean;
-  disabled: boolean;
-  onDelete: (project: Project) => Promise<void> | void;
-  onOpenTerminal: (project: Project) => Promise<void> | void;
-}) {
-  const [confirmOpen, setConfirmOpen] = React.useState(false);
-
-  return (
-    <AlertDialog onOpenChange={setConfirmOpen} open={confirmOpen}>
-      <ProjectListRowMenu label={`More options for ${project.name}`}>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            void onOpenTerminal(project);
-          }}
-        >
-          <TerminalSquare className="h-4 w-4" />
-          {projectTerminalLabel(hasLocal)}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className="text-destructive focus:text-destructive"
-          disabled={!canDelete || disabled}
-          onSelect={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (canDelete && !disabled) {
-              setConfirmOpen(true);
-            }
-          }}
-        >
-          <Trash2 className="h-4 w-4" />
-          Delete project
-        </DropdownMenuItem>
-      </ProjectListRowMenu>
-      <AlertDialogContent
-        data-testid={`project-delete-confirm-${project.dtag}`}
-      >
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete project?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Delete {project.name} from Projects for everyone. This can only be
-            done for projects you own and cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel asChild>
-            <Button disabled={disabled} type="button" variant="outline">
-              Cancel
-            </Button>
-          </AlertDialogCancel>
-          <AlertDialogAction asChild>
-            <Button
-              data-testid={`project-delete-confirm-button-${project.dtag}`}
-              disabled={disabled}
-              onClick={(event) => {
-                event.preventDefault();
-                void Promise.resolve(onDelete(project)).finally(() =>
-                  setConfirmOpen(false),
-                );
-              }}
-              type="button"
-              variant="destructive"
-            >
-              {disabled ? "Deleting..." : "Delete project"}
-            </Button>
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 type ProjectItemProps = {
   project: Project;
   people: string[];
@@ -406,77 +302,6 @@ type ProjectItemProps = {
   onOpen: (project: Project) => void;
   onOpenTerminal: (project: Project) => Promise<void> | void;
 };
-
-export function ProjectGridCard({
-  project,
-  people,
-  profiles,
-  summary,
-  hasLocal,
-  canDelete,
-  deleteDisabled,
-  onDelete,
-  onOpen,
-  onOpenTerminal,
-}: ProjectItemProps) {
-  return (
-    <Card
-      className="group relative flex min-h-44 flex-col overflow-hidden border-border/60 bg-card shadow-none transition-colors duration-150 hover:bg-muted/20"
-      data-testid={`project-card-${project.dtag}`}
-    >
-      <ProjectCardButton onOpen={onOpen} project={project} />
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex min-w-0 items-center justify-between gap-3 px-4 pt-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40">
-              <FolderGit2 className="h-4.5 w-4.5 text-muted-foreground" />
-            </span>
-            <span className="min-w-0 truncate text-sm font-semibold text-foreground">
-              {project.name}
-            </span>
-            <StatusPill status={project.status} />
-          </div>
-          <div className="relative z-10 flex shrink-0 items-center gap-1">
-            <ProjectUpdatedLabel
-              profiles={profiles}
-              project={project}
-              summary={summary}
-            />
-            <ProjectActionsMenu
-              canDelete={canDelete}
-              disabled={deleteDisabled}
-              hasLocal={hasLocal}
-              onDelete={onDelete}
-              onOpenTerminal={onOpenTerminal}
-              project={project}
-            />
-          </div>
-        </div>
-
-        <p className="line-clamp-2 min-h-10 px-4 py-2 text-sm text-muted-foreground">
-          {project.description || "A shared space for internal git work."}
-        </p>
-
-        <div className="relative z-10 flex items-center px-4 pb-1">
-          <ProjectPeopleStack
-            profiles={profiles}
-            pubkeys={people}
-            workOwnerPubkey={project.owner}
-          />
-        </div>
-
-        <div className="mt-auto">
-          <div className="flex min-w-0 items-center px-4 pb-2 pt-1">
-            <ProjectStatsRow summary={summary} />
-          </div>
-          <div className="px-4 pb-3">
-            <ProjectActivityBar summary={summary} />
-          </div>
-        </div>
-      </div>
-    </Card>
-  );
-}
 
 export function ProjectListRow({
   project,

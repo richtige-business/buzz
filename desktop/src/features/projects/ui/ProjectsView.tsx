@@ -5,8 +5,6 @@ import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { useUsersBatchQuery } from "@/features/profile/hooks";
 import {
   type Project,
-  type ProjectIssue,
-  type ProjectPullRequest,
   useDeleteProjectMutation,
   useProjectActivitySummariesQuery,
   useProjectLocalRepositoriesQuery,
@@ -14,29 +12,14 @@ import {
   useProjectsWorkItemsQuery,
 } from "@/features/projects/hooks";
 import { useCreateProjectMutation } from "@/features/projects/useCreateProject";
-import { useProjectsRepoSnapshotsQuery } from "@/features/projects/useProjectsRepoSnapshots";
-import { ProjectsActivityFeed } from "@/features/projects/ui/ProjectsActivityFeed";
 import {
   EmptyFilteredState,
   EmptyState,
-  ProjectGridCard,
-  ProjectListRow,
 } from "@/features/projects/ui/ProjectCards";
+import { ProjectCardGrid } from "@/features/projects/ui/ProjectCardGrid";
 import { CreateProjectDialog } from "@/features/projects/ui/CreateProjectDialog";
 import { CreateProjectIssueDialog } from "@/features/projects/ui/CreateProjectIssueDialog";
 import { CreatePullRequestDialog } from "@/features/projects/ui/CreatePullRequestDialog";
-import { ProjectsCreateMenu } from "@/features/projects/ui/ProjectsCreateMenu";
-import { ProjectsIssuesList } from "@/features/projects/ui/ProjectsIssuesList";
-import { ProjectsOverviewPanel } from "@/features/projects/ui/ProjectsOverviewPanel";
-import { ProjectsOverviewRail } from "@/features/projects/ui/ProjectsOverviewRail";
-import { ProjectsPullRequestsList } from "@/features/projects/ui/ProjectsPullRequestsList";
-import { ProjectsWorkItemsLoadNotice } from "@/features/projects/ui/ProjectsWorkItemsLoadNotice";
-import { ProjectsListScopeDropdown } from "@/features/projects/ui/ProjectsListScopeDropdown";
-import { PROJECT_LIST_CONTAINER_CLASS } from "@/features/projects/ui/projectListRowStyles";
-import {
-  ProjectsToolbar,
-  ProjectsViewModeToggle,
-} from "@/features/projects/ui/ProjectsToolbar";
 import { hasLocalCheckout } from "@/features/projects/lib/projectLocalRepos";
 import {
   getProjectUpdatedAt,
@@ -48,21 +31,13 @@ import {
   type ProjectsFilter,
   type ProjectsRepositoryScope,
   type ProjectsSort,
-  type ProjectsViewMode,
-  type ProjectsWorkItemScope,
   readStoredFilter,
-  readStoredIssueScope,
-  readStoredPullRequestScope,
   readStoredRepositoryScope,
   readStoredSort,
-  readStoredViewMode,
   uniqueRepositories,
   writeStoredFilter,
-  writeStoredIssueScope,
-  writeStoredPullRequestScope,
   writeStoredRepositoryScope,
   writeStoredSort,
-  writeStoredViewMode,
 } from "@/features/projects/lib/projectsViewHelpers";
 import { useOpenProjectTerminal } from "@/features/projects/ui/useOpenProjectTerminal";
 import { useCommunities } from "@/features/communities/useCommunities";
@@ -71,31 +46,7 @@ import { topChromeInset } from "@/shared/layout/chromeLayout";
 import { cn } from "@/shared/lib/cn";
 import { normalizePubkey } from "@/shared/lib/pubkey";
 import { Button } from "@/shared/ui/button";
-import { PageHeader } from "@/shared/ui/PageHeader";
-
-const MANY_PROJECTS_THRESHOLD = 12;
-const REPOSITORY_SCOPE_OPTIONS: Array<{
-  label: string;
-  value: ProjectsRepositoryScope;
-}> = [
-  { label: "All", value: "all" },
-  { label: "My Repositories", value: "mine" },
-  { label: "Local", value: "local" },
-];
-const PULL_REQUEST_SCOPE_OPTIONS: Array<{
-  label: string;
-  value: ProjectsWorkItemScope;
-}> = [
-  { label: "All", value: "all" },
-  { label: "My Pull Requests", value: "mine" },
-];
-const ISSUE_SCOPE_OPTIONS: Array<{
-  label: string;
-  value: ProjectsWorkItemScope;
-}> = [
-  { label: "All", value: "all" },
-  { label: "My Issues", value: "mine" },
-];
+import { ProjectsHeaderBar } from "./ProjectsHeaderBar";
 
 export function ProjectsView() {
   const { goProject } = useAppNavigation();
@@ -156,35 +107,18 @@ export function ProjectsView() {
   );
   const [repositoryScope, setRepositoryScope] =
     React.useState<ProjectsRepositoryScope>(() => readStoredRepositoryScope());
-  const [pullRequestScope, setPullRequestScope] =
-    React.useState<ProjectsWorkItemScope>(() => readStoredPullRequestScope());
-  const [issueScope, setIssueScope] = React.useState<ProjectsWorkItemScope>(
-    () => readStoredIssueScope(),
-  );
   const projectsWorkItemsQuery = useProjectsWorkItemsQuery(
     filter === "all" || filter === "prs" || filter === "issues" ? projects : [],
   );
   // One blobless clone per unique repository — only scan while the overview
   // header (filter === "all") is actually visible.
-  const snapshotProjects = React.useMemo(
-    () => (filter === "all" ? uniqueRepositories(projects) : []),
-    [filter, projects],
-  );
-  const repoSnapshotsQuery = useProjectsRepoSnapshotsQuery(
-    snapshotProjects,
-    activeCommunity?.reposDir,
-  );
   const [createProjectOpen, setCreateProjectOpen] = React.useState(false);
   const [createIssueOpen, setCreateIssueOpen] = React.useState(false);
   const [createPullRequestOpen, setCreatePullRequestOpen] =
     React.useState(false);
   const createProjectMutation = useCreateProjectMutation();
-  const [storedViewMode, setStoredViewMode] =
-    React.useState<ProjectsViewMode | null>(() => readStoredViewMode());
   const [sort, setSort] = React.useState<ProjectsSort>(() => readStoredSort());
-  const viewMode =
-    storedViewMode ??
-    (projects.length > MANY_PROJECTS_THRESHOLD ? "list" : "grid");
+  const [search, setSearch] = React.useState("");
 
   const projectPubkeys = React.useMemo(
     () => [
@@ -222,15 +156,6 @@ export function ProjectsView() {
   const profiles = profilesQuery.data?.profiles;
   const deleteProjectMutation = useDeleteProjectMutation();
   const currentPubkey = identityQuery.data?.pubkey;
-
-  const handleViewModeChange = React.useCallback(
-    (nextViewMode: ProjectsViewMode) => {
-      setStoredViewMode(nextViewMode);
-      writeStoredViewMode(nextViewMode);
-    },
-    [],
-  );
-
   const handleFilterChange = React.useCallback((nextFilter: ProjectsFilter) => {
     setFilter(nextFilter);
     writeStoredFilter(nextFilter);
@@ -243,23 +168,6 @@ export function ProjectsView() {
     },
     [],
   );
-
-  const handlePullRequestScopeChange = React.useCallback(
-    (scope: ProjectsWorkItemScope) => {
-      setPullRequestScope(scope);
-      writeStoredPullRequestScope(scope);
-    },
-    [],
-  );
-
-  const handleIssueScopeChange = React.useCallback(
-    (scope: ProjectsWorkItemScope) => {
-      setIssueScope(scope);
-      writeStoredIssueScope(scope);
-    },
-    [],
-  );
-
   const handleSortChange = React.useCallback((nextSort: ProjectsSort) => {
     setSort(nextSort);
     writeStoredSort(nextSort);
@@ -277,13 +185,6 @@ export function ProjectsView() {
 
   // Count projects with a checkout on this machine — matches what the
   // "Local" filter actually lists, not every directory in the repos folder.
-  const localProjectCount = React.useMemo(
-    () =>
-      projects.filter((project) => hasLocalCheckout(project, localRepoNames))
-        .length,
-    [localRepoNames, projects],
-  );
-
   const visibleProjects = React.useMemo(() => {
     // The PRs and Issues filters render dedicated lists
     // (visiblePullRequests / visibleIssues), not project cards.
@@ -291,8 +192,17 @@ export function ProjectsView() {
       return [];
     }
 
+    const query = search.trim().toLowerCase();
+
     const sortedProjects = projects
       .filter((project) => {
+        if (
+          query &&
+          !project.name.toLowerCase().includes(query) &&
+          !project.description.toLowerCase().includes(query)
+        ) {
+          return false;
+        }
         const summary = activitySummariesQuery.data?.[project.repoAddress];
         const people = projectPeople(project, summary);
         if (repositoryScope === "mine")
@@ -331,50 +241,9 @@ export function ProjectsView() {
     profiles,
     projects,
     repositoryScope,
+    search,
     sort,
   ]);
-
-  const visiblePullRequests = React.useMemo(() => {
-    const pullRequests = projectsWorkItemsQuery.data?.pullRequests.items ?? [];
-    const scopedPullRequests =
-      pullRequestScope === "mine" && currentPubkey
-        ? pullRequests.filter(
-            ({ pullRequest }) =>
-              normalizePubkey(pullRequest.author) ===
-              normalizePubkey(currentPubkey),
-          )
-        : pullRequests;
-    return [...scopedPullRequests].sort((left, right) => {
-      if (sort === "name") {
-        return left.pullRequest.title.localeCompare(right.pullRequest.title);
-      }
-      if (sort === "created") {
-        return right.pullRequest.createdAt - left.pullRequest.createdAt;
-      }
-      return right.pullRequest.updatedAt - left.pullRequest.updatedAt;
-    });
-  }, [currentPubkey, projectsWorkItemsQuery.data, pullRequestScope, sort]);
-
-  const visibleIssues = React.useMemo(() => {
-    const issues = projectsWorkItemsQuery.data?.issues.items ?? [];
-    const scopedIssues =
-      issueScope === "mine" && currentPubkey
-        ? issues.filter(
-            ({ issue }) =>
-              normalizePubkey(issue.author) === normalizePubkey(currentPubkey),
-          )
-        : issues;
-    return [...scopedIssues].sort((left, right) => {
-      if (sort === "name") {
-        return left.issue.title.localeCompare(right.issue.title);
-      }
-      if (sort === "created") {
-        return right.issue.createdAt - left.issue.createdAt;
-      }
-      return right.issue.updatedAt - left.issue.updatedAt;
-    });
-  }, [currentPubkey, issueScope, projectsWorkItemsQuery.data, sort]);
-
   // Route by the canonical `owner:dtag` project ID — a bare dtag is
   // ambiguous across owners (forks can share the same dtag).
   const handleOpenProject = React.useCallback(
@@ -383,28 +252,6 @@ export function ProjectsView() {
     },
     [goProject],
   );
-
-  const handleOpenCommit = React.useCallback(
-    (project: Project, commitHash: string) => {
-      void goProject(project.id, { commitHash });
-    },
-    [goProject],
-  );
-
-  const handleOpenPullRequest = React.useCallback(
-    (project: Project, pullRequest: ProjectPullRequest) => {
-      void goProject(project.id, { pullRequestId: pullRequest.id });
-    },
-    [goProject],
-  );
-
-  const handleOpenIssue = React.useCallback(
-    (project: Project, issue: ProjectIssue) => {
-      void goProject(project.id, { issueId: issue.id });
-    },
-    [goProject],
-  );
-
   const openTerminal = useOpenProjectTerminal(activeCommunity?.reposDir);
   const handleOpenTerminal = React.useCallback(
     (project: Project) =>
@@ -447,144 +294,81 @@ export function ProjectsView() {
     );
   }
 
-  if (projects.length === 0) {
-    return <EmptyState />;
-  }
-
+  // Projects are blocks. There is no list view any more: the row layout it
+  // used carried commits, PRs and issue counts, which is a repository's
+  // summary and not a project's — and a stored viewMode from before the
+  // layout toggle was removed kept resurrecting it on machines that had once
+  // clicked it. Deleted rather than defaulted, so no stored preference can
+  // bring it back.
   const repositoryItems =
     visibleProjects.length === 0 ? (
       <EmptyFilteredState />
-    ) : viewMode === "grid" ? (
-      <div
-        className={cn(
-          "grid gap-3 md:grid-cols-2",
-          filter !== "all" && "xl:grid-cols-3",
-        )}
-      >
-        {visibleProjects.map((project) => {
-          const summary = activitySummariesQuery.data?.[project.repoAddress];
-          return (
-            <ProjectGridCard
-              canDelete={isProjectOwnedByCurrentUser(project, currentPubkey)}
-              deleteDisabled={deleteProjectMutation.isPending}
-              hasLocal={hasLocalCheckout(project, localRepoNames)}
-              key={project.id}
-              onDelete={handleDeleteProject}
-              onOpen={handleOpenProject}
-              onOpenTerminal={handleOpenTerminal}
-              people={projectPeople(project, summary)}
-              profiles={profiles}
-              project={project}
-              summary={summary}
-            />
-          );
-        })}
-      </div>
     ) : (
-      <div className={PROJECT_LIST_CONTAINER_CLASS}>
-        {visibleProjects.map((project) => {
-          const summary = activitySummariesQuery.data?.[project.repoAddress];
-          return (
-            <ProjectListRow
-              canDelete={isProjectOwnedByCurrentUser(project, currentPubkey)}
-              deleteDisabled={deleteProjectMutation.isPending}
-              hasLocal={hasLocalCheckout(project, localRepoNames)}
-              key={project.id}
-              onDelete={handleDeleteProject}
-              onOpen={handleOpenProject}
-              onOpenTerminal={handleOpenTerminal}
-              people={projectPeople(project, summary)}
-              profiles={profiles}
-              project={project}
-              summary={summary}
-            />
-          );
-        })}
-      </div>
+      <ProjectCardGrid
+        deleteDisabled={deleteProjectMutation.isPending}
+        hasLocalCheckout={(project) =>
+          hasLocalCheckout(project, localRepoNames)
+        }
+        isProjectDeletable={(project) =>
+          isProjectOwnedByCurrentUser(project, currentPubkey)
+        }
+        onDelete={handleDeleteProject}
+        onOpen={handleOpenProject}
+        onOpenTerminal={handleOpenTerminal}
+        projects={visibleProjects}
+        summaries={activitySummariesQuery.data}
+      />
     );
 
-  const listControls = (
-    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="sr-only">Sort projects</span>
-        <select
-          className="h-8 rounded-md bg-transparent px-2 text-xs text-foreground outline-hidden hover:bg-muted/50 focus:ring-1 focus:ring-ring"
-          onChange={(event) =>
-            handleSortChange(event.target.value as ProjectsSort)
-          }
-          value={sort}
-        >
-          <option value="updated">Recent activity</option>
-          <option value="created">Created date</option>
-          <option value="name">Name</option>
-        </select>
-      </label>
-      <ProjectsViewModeToggle
-        onViewModeChange={handleViewModeChange}
-        viewMode={viewMode}
-      />
-    </div>
-  );
-
-  const workItemFailedSections = [
-    ...new Set([
-      ...(projectsWorkItemsQuery.data?.issues.failedSections ?? []),
-      ...(projectsWorkItemsQuery.data?.pullRequests.failedSections ?? []),
-    ]),
-  ];
-  const activityFeed = (
-    <>
-      <ProjectsWorkItemsLoadNotice
-        error={projectsWorkItemsQuery.error}
-        failedSections={workItemFailedSections}
-        isRetrying={
-          projectsWorkItemsQuery.isFetching && !projectsWorkItemsQuery.isLoading
-        }
-        onRetry={() => void projectsWorkItemsQuery.refetch()}
-        subject="project activity"
-      />
-      <ProjectsActivityFeed
-        isLoading={
-          repoSnapshotsQuery.isLoading || projectsWorkItemsQuery.isLoading
-        }
-        issues={projectsWorkItemsQuery.data?.issues.items ?? []}
-        onOpenCommit={handleOpenCommit}
-        onOpenIssue={handleOpenIssue}
-        onOpenProject={handleOpenProject}
-        onOpenPullRequest={handleOpenPullRequest}
-        profiles={profiles}
-        projects={projects}
-        pullRequests={projectsWorkItemsQuery.data?.pullRequests.items ?? []}
-        snapshots={repoSnapshotsQuery.data}
-      />
-    </>
-  );
-
-  const createMenu = (
-    <ProjectsCreateMenu
-      onCreateIssue={() => setCreateIssueOpen(true)}
-      onCreatePullRequest={() => setCreatePullRequestOpen(true)}
-      onCreateRepository={() => setCreateProjectOpen(true)}
-    />
-  );
-
+  // Sorting lives in the header bar only. This row carried a second sort
+  // control that changed the same state — two controls for one value, sitting
+  // a few centimetres apart and disagreeing on their own labels.
   const projectsHeader = (
-    <PageHeader
-      className="pointer-events-auto mb-8"
-      description="Set up and manage your projects."
-      title="Projects"
+    <ProjectsHeaderBar
+      onCreateProject={() => setCreateProjectOpen(true)}
+      onSearchChange={setSearch}
+      onSortChange={(value) => handleSortChange(value as ProjectsSort)}
+      sort={sort}
+      sortOptions={[
+        { label: "Last updated", value: "updated" },
+        { label: "Created date", value: "created" },
+        { label: "Name", value: "name" },
+      ]}
     />
   );
 
-  const projectsNavigation = (
-    <div className="flex h-[3.25rem] min-w-0 items-center">
-      <div className="h-full min-w-0 flex-1">
-        <ProjectsToolbar filter={filter} onFilterChange={handleFilterChange} />
-      </div>
-      {createMenu}
-    </div>
+  // Mounted by BOTH branches below. The empty state returns early, so a dialog
+  // rendered only in the main branch is absent exactly when there are no
+  // projects — which is the one moment someone needs to create one. The header
+  // was hoisted into the empty state for that reason and this dialog was left
+  // behind, so "New project" set its state and opened nothing at all.
+  const createProjectDialog = (
+    <CreateProjectDialog
+      isCreating={createProjectMutation.isPending}
+      onCreate={async (input) => {
+        const project = await createProjectMutation.mutateAsync(input);
+        toast.success(`Project "${project.name}" created.`);
+        // Land on the list that actually shows the new project — the
+        // Overview only surfaces the top few most-active repositories.
+        handleRepositoryScopeChange("all");
+        handleFilterChange("repositories");
+      }}
+      onOpenChange={setCreateProjectOpen}
+      open={createProjectOpen}
+    />
   );
 
+  if (projects.length === 0) {
+    return (
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-7 sm:px-6 sm:pt-8">
+        {createProjectDialog}
+        <div className="mx-auto w-full max-w-6xl">
+          {projectsHeader}
+          <EmptyState onCreateProject={() => setCreateProjectOpen(true)} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       className={cn(
@@ -592,6 +376,10 @@ export function ProjectsView() {
         topChromeInset.divider,
       )}
     >
+      {/* The light the glass panels refract. Without something behind them the
+          cards are blurring flat darkness, which reads as plain grey
+          rectangles — the failure the reference scan showed on Revolut. */}
+      <div aria-hidden="true" className="buzz-depth-field" />
       {/* Scroll indicator painted over the scrollbar gutter; only visible
           while scrolling (native thumb is transparent). */}
       <div
@@ -599,19 +387,7 @@ export function ProjectsView() {
         className="pointer-events-none absolute right-[3px] top-0 z-50 w-1 rounded-full bg-border/80 opacity-0 transition-opacity duration-200"
         ref={scrollIndicatorRef}
       />
-      <CreateProjectDialog
-        isCreating={createProjectMutation.isPending}
-        onCreate={async (input) => {
-          const project = await createProjectMutation.mutateAsync(input);
-          toast.success(`Project "${project.name}" created.`);
-          // Land on the list that actually shows the new project — the
-          // Overview only surfaces the top few most-active repositories.
-          handleRepositoryScopeChange("all");
-          handleFilterChange("repositories");
-        }}
-        onOpenChange={setCreateProjectOpen}
-        open={createProjectOpen}
-      />
+      {createProjectDialog}
       {createPullRequestOpen ? (
         <CreatePullRequestDialog
           onCreated={async (createdProject, pullRequestId) => {
@@ -632,111 +408,24 @@ export function ProjectsView() {
         projects={projects}
       />
       <div
-        className="buzz-content-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-scroll"
+        className="buzz-content-scrollbar relative z-10 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-scroll"
         onScroll={handleContentScroll}
       >
         <div className="px-4 pb-7 pt-7 sm:px-6 sm:pb-8 sm:pt-8">
           <div className="mx-auto w-full max-w-6xl">{projectsHeader}</div>
-          <div className="sticky top-0 z-30 -mx-4 bg-background/80 backdrop-blur-xl supports-backdrop-filter:bg-background/65 dark:bg-background/75 dark:supports-backdrop-filter:bg-background/60 sm:-mx-6">
-            <div className="px-4 sm:px-6">
-              <div className="mx-auto w-full max-w-6xl">
-                {projectsNavigation}
-              </div>
-            </div>
-          </div>
+          {/*
+            Buzz's project structure is gone from this screen. The tab bar
+            (Repositories / Overview / Pull Requests / Issues), the scope
+            dropdowns, the layout toggle and the activity dashboard all
+            described a repository host. A project here is not one, so opening
+            Projects lands on your projects and nothing else — the reference
+            has a heading, a search, a sort and the grid.
+
+            The panels those tabs opened still exist as components; what is
+            deleted is the claim that they are what Projects means.
+          */}
           <div className="mx-auto w-full max-w-6xl">
-            <div className="w-full min-w-0 pb-4 pt-4">
-              {filter === "all" ? (
-                <ProjectsOverviewPanel
-                  localRepositoryCount={localProjectCount}
-                  metadata={
-                    <ProjectsOverviewRail
-                      profiles={profiles}
-                      projects={projects}
-                      summaries={activitySummariesQuery.data}
-                    />
-                  }
-                  onSelectSection={(section) => {
-                    if (section === "local") {
-                      handleRepositoryScopeChange("local");
-                      handleFilterChange("repositories");
-                      return;
-                    }
-                    handleFilterChange(section);
-                  }}
-                  projects={projects}
-                  summaries={activitySummariesQuery.data}
-                >
-                  <section className="space-y-3">{activityFeed}</section>
-                </ProjectsOverviewPanel>
-              ) : (
-                <section className="space-y-3">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    {filter === "prs" ? (
-                      <ProjectsListScopeDropdown
-                        label="Filter pull requests"
-                        onChange={handlePullRequestScopeChange}
-                        options={PULL_REQUEST_SCOPE_OPTIONS}
-                        value={pullRequestScope}
-                      />
-                    ) : filter === "issues" ? (
-                      <ProjectsListScopeDropdown
-                        label="Filter issues"
-                        onChange={handleIssueScopeChange}
-                        options={ISSUE_SCOPE_OPTIONS}
-                        value={issueScope}
-                      />
-                    ) : (
-                      <ProjectsListScopeDropdown
-                        label="Filter repositories"
-                        onChange={handleRepositoryScopeChange}
-                        options={REPOSITORY_SCOPE_OPTIONS}
-                        value={repositoryScope}
-                      />
-                    )}
-                    {listControls}
-                  </div>
-                  {filter === "prs" ? (
-                    <ProjectsPullRequestsList
-                      error={projectsWorkItemsQuery.error}
-                      failedSections={
-                        projectsWorkItemsQuery.data?.pullRequests
-                          .failedSections ?? []
-                      }
-                      isLoading={projectsWorkItemsQuery.isLoading}
-                      isRetrying={
-                        projectsWorkItemsQuery.isFetching &&
-                        !projectsWorkItemsQuery.isLoading
-                      }
-                      onOpen={handleOpenPullRequest}
-                      onRetry={() => void projectsWorkItemsQuery.refetch()}
-                      profiles={profiles}
-                      pullRequests={visiblePullRequests}
-                      viewMode={viewMode}
-                    />
-                  ) : filter === "issues" ? (
-                    <ProjectsIssuesList
-                      error={projectsWorkItemsQuery.error}
-                      failedSections={
-                        projectsWorkItemsQuery.data?.issues.failedSections ?? []
-                      }
-                      isLoading={projectsWorkItemsQuery.isLoading}
-                      isRetrying={
-                        projectsWorkItemsQuery.isFetching &&
-                        !projectsWorkItemsQuery.isLoading
-                      }
-                      issues={visibleIssues}
-                      onOpen={handleOpenIssue}
-                      onRetry={() => void projectsWorkItemsQuery.refetch()}
-                      profiles={profiles}
-                      viewMode={viewMode}
-                    />
-                  ) : (
-                    repositoryItems
-                  )}
-                </section>
-              )}
-            </div>
+            <div className="w-full min-w-0 pb-4 pt-6">{repositoryItems}</div>
           </div>
         </div>
       </div>

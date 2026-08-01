@@ -1,0 +1,87 @@
+/**
+ * Agent orb motion. DIRECTION > Motion vocabulary, raised to a system rule.
+ *
+ * Two overlaid motions with deliberately coprime periods, so the combination
+ * never visibly repeats: a breath (scale) and a bob (vertical drift). The
+ * breath rate is the whole point — state reads as frequency, so a faster
+ * breath means more work and no status word is needed.
+ *
+ * `dreaming` is the addition. It is slower than idle and pairs with the
+ * narrowest glow: the orb is holding something, not doing something.
+ */
+
+@layer components {
+  .buzz-orb-float {
+    animation: buzz-orb-bob 4.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+    will-change: transform;
+  }
+
+  .buzz-orb-body {
+    will-change: transform;
+    animation: buzz-orb-breathe 5.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  }
+
+  .buzz-orb--idle {
+    animation-duration: 5.2s;
+  }
+
+  .buzz-orb--dreaming {
+    animation-duration: 7.4s;
+  }
+
+  .buzz-orb--listening {
+    animation-duration: 2.8s;
+  }
+
+  .buzz-orb--thinking {
+    animation-duration: 1.9s;
+  }
+
+  .buzz-orb--talking {
+    animation-name: buzz-orb-pulse;
+    animation-duration: 0.55s;
+  }
+
+  @keyframes buzz-orb-bob {
+    0%,
+    100% {
+      transform: translateY(-9px);
+    }
+    50% {
+      transform: translateY(9px);
+    }
+  }
+
+  @keyframes buzz-orb-breathe {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.025);
+    }
+  }
+
+  @keyframes buzz-orb-pulse {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.05);
+    }
+  }
+
+  /*
+   * Motion off, state preserved. DIRECTION is specific here: with the breath
+   * gone the state has to survive somewhere, so it moves onto glow intensity,
+   * which the component sets inline and which stays static. Removing the
+   * animation must not remove the information.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    .buzz-orb-float,
+    .buzz-orb-body {
+      animation: none;
+    }
+  }
+}

@@ -31,16 +31,14 @@ import { ProjectCommitDetailPanel } from "./ProjectCommitDetailPanel";
 import { ActivityPanel, ContributorsPanel } from "./ProjectDetailFeedPanels";
 import { ProjectIssuesPanel } from "./ProjectIssuesPanel";
 import type { OpenMergeRecoveryTerminal } from "./MergePullRequestButton";
+import { ProjectHomePanel } from "./ProjectHomePanel";
 import { ProjectOverviewPanel } from "./ProjectOverviewPanel";
 import {
   PullRequestDetailHeader,
   PullRequestMetaRail,
   PullRequestsPanel,
 } from "./ProjectPullRequestsPanel";
-import {
-  ProjectTabsList,
-  PullRequestTabsList,
-} from "./ProjectWorkspaceTabList";
+import { PullRequestTabsList } from "./ProjectWorkspaceTabList";
 import { ProjectPullRequestFilesChangedPanel } from "./ProjectPullRequestFilesChangedPanel";
 import { CreatePullRequestDialog } from "./CreatePullRequestDialog";
 import {
@@ -274,8 +272,10 @@ export function WorkspaceTabs({
       onValueChange={handleTabChange}
       value={selectedTab}
     >
-      <div className="flex h-10 min-w-0 items-center gap-1">
-        <ProjectTabsList prsActive={isPullRequestSelected} />
+      {/* No tab bar. One destination does not need a switcher, and the
+          reference has none — the project screen is the project. The terminal
+          stays because it acts on the project rather than navigating away. */}
+      <div className="flex h-10 min-w-0 items-center justify-end gap-1">
         {onOpenTerminal ? (
           <Button
             aria-label="Open terminal"
@@ -363,7 +363,22 @@ export function WorkspaceTabs({
         </div>
       ) : null}
 
+      {/*
+        These two used to render stacked in this one tab. They are different
+        products: the home panel is the project as a place you brief work from,
+        the overview panel is a git repository browser. Showing both at once
+        meant arriving at a project and being handed a composer, a context
+        rail, a README, a branch selector and a language breakdown in one
+        column — neither surface got to be the answer to "what is this screen".
+
+        Split, not deleted. The repository view keeps everything it had and
+        moves one tab across, where it can be what it actually is.
+      */}
       <TabsContent className="m-0" value="overview">
+        <ProjectHomePanel projectId={project.id} projectName={project.name} />
+      </TabsContent>
+
+      <TabsContent className="m-0" value="readme">
         <ProjectOverviewPanel
           contributors={displayedContributors}
           files={files}

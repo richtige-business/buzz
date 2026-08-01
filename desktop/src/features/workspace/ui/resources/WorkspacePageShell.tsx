@@ -49,14 +49,21 @@ export function WorkspacePageShell({
     >
       <WorkspaceSurfaceBars />
 
+      {/* Same light source as Projects and the Dashboard. */}
+      <div aria-hidden="true" className="buzz-depth-field" />
       {/* One width constraint, matching Buzz's own Projects and Agents pages
           (max-w-6xl). The reference's 7.5% gutter stood alone there; combining
           it with a max-width capped the content at ~830px and left a third of
           the surface unused, and made the column jump when moving between a
           workspace page and a Buzz one. */}
-      <div className="mx-auto w-full max-w-6xl px-8 pb-14 pt-6">
-        <div className="mb-7 flex items-end justify-between gap-4">
-          <div>
+      <div className="relative z-10 mx-auto w-full max-w-6xl px-8 pb-14 pt-6">
+        {/* Stacks below lg, not md. Tailwind breakpoints measure the window,
+            but what constrains this header is the content area — the sidebar
+            takes ~300px of it. At a 900px window md: is long since active
+            while the description only has ~130px, which wrapped one sentence
+            onto eight lines. */}
+        <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
             {/* `text-xl font-semibold tracking-tight` is the page title Buzz's
                 own screens use; the workspace pages sit in the same shell and
                 must not introduce a second title style. */}
@@ -65,7 +72,7 @@ export function WorkspacePageShell({
             </h2>
             <p className="text-xs text-muted-foreground">{description}</p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {showScopeFilter ? <WorkspaceScopeFilter /> : null}
             {actions}
           </div>

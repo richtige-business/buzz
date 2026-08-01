@@ -1,3 +1,5 @@
+import type { AgentOrbIdentity } from "@/features/agents/ui/AgentOrb";
+
 /**
  * Content fixtures for the workspace resource pages, taken verbatim from the
  * design reference (`workspace-pages-v5.html`).
@@ -13,29 +15,43 @@ export type LibraryEntry = {
   kind: "document" | "image" | "data";
   modified: string;
   size: string;
+  /**
+   * Which agents draw on this file as context.
+   *
+   * The Library is not a filing cabinet — it is what the agents know. Every
+   * reference in the scan lists name/modified/size and stops there, which
+   * answers "where is it" on a screen whose real question is "who reads it".
+   * Presence is the answer, and it is the one column a file browser cannot
+   * have.
+   */
+  readers: readonly AgentOrbIdentity[];
 };
 
 export const LIBRARY_ENTRIES: readonly LibraryEntry[] = [
   {
     name: "workspace-interaction-system.md",
+    readers: ["emerald", "azure"],
     kind: "document",
     modified: "Today, 14:31",
     size: "18 KB",
   },
   {
     name: "canvas-flow.png",
+    readers: ["azure"],
     kind: "image",
     modified: "Today, 14:18",
     size: "2.4 MB",
   },
   {
     name: "marketplace-research.pdf",
+    readers: ["rose", "solar", "iris"],
     kind: "document",
     modified: "Yesterday",
     size: "1.8 MB",
   },
   {
     name: "agent-comparison.csv",
+    readers: ["solar"],
     kind: "data",
     modified: "29 July",
     size: "42 KB",

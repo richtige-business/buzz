@@ -1,6 +1,15 @@
 import * as React from "react";
-import { BarChart3, CalendarDays, CheckCircle2, Sparkles } from "lucide-react";
+import {
+  BarChart3,
+  CalendarDays,
+  CheckCircle2,
+  Command,
+  FileText,
+  Search,
+  Sparkles,
+} from "lucide-react";
 
+import { useProfileQuery } from "@/features/profile/hooks";
 import { CONDUCTOR_TONE } from "@/features/workspace/model/agentTone";
 import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
 import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
@@ -33,9 +42,7 @@ const WIDGETS = [
         footer={
           <>
             <span>Oldest waiting 42 min</span>
-            <b className="ml-auto font-semibold text-foreground">
-              Review 5 →
-            </b>
+            <b className="ml-auto font-semibold text-foreground">Review 5 →</b>
           </>
         }
         headline="Five actions await approval"
@@ -79,9 +86,7 @@ const WIDGETS = [
         footer={
           <>
             <span>{agentName}</span>
-            <b className="ml-auto font-semibold text-foreground">
-              View runs →
-            </b>
+            <b className="ml-auto font-semibold text-foreground">View runs →</b>
           </>
         }
         headline="Three automations run before you start tomorrow"
@@ -117,6 +122,46 @@ const WIDGETS = [
 ] as const;
 
 /**
+ * Cold-start suggestions. They name the three things the workspace is for, so
+ * an empty dashboard proposes work instead of waiting for it — and they stand
+ * down once a conversation exists, since by then the composer has a subject.
+ */
+const PROMPTS = [
+  {
+    icon: Search,
+    title: "Research a topic",
+    hint: "Let agents search, compare and synthesize sources.",
+  },
+  {
+    icon: FileText,
+    title: "Summarize my work",
+    hint: "Turn recent activity into decisions and next steps.",
+  },
+  {
+    icon: Command,
+    title: "Build something",
+    hint: "Work across chat, studio and terminal.",
+  },
+] as const;
+
+/**
+ * Greeting by time of day.
+ *
+ * Every reference in the scan opens with the user's name and a sentence of
+ * state — Midday's "Good morning, Sam" over the balance, Copilot's "Nice to
+ * see you, Alex". What none of them has is a presence: they greet in text, and
+ * nobody is there. Here the orb is already breathing when the screen arrives,
+ * so its rate reports whether work happened overnight before a word is read.
+ * The sentence names what the breath cannot: which work, and how much.
+ */
+function greetingForHour(hour: number): string {
+  if (hour < 5) return "Still up";
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+/**
  * Home — the personal command centre.
  *
  * The active agent's orb sits large and centred with the dashboard's widgets
@@ -129,6 +174,16 @@ export function HomeDashboard() {
   const { agents, conductor } = useWorkspaceAgents();
   const agent = agents.find((entry) => entry.id === activeAgentId) ?? conductor;
   const tone = agent?.tone ?? CONDUCTOR_TONE;
+  // The greeting addresses the person, not the agent. Reading agent.name here
+  // would have produced "Good morning, Conductor" — greeting the workspace on
+  // the user's behalf.
+  const profileQuery = useProfileQuery();
+  // A user with no profile name falls back to their npub, and "Good morning,
+  // npub1abc…" is worse than no name at all — so a key is treated as absent.
+  const profileName = profileQuery.data?.displayName?.trim() ?? "";
+  const firstName = /^npub1/i.test(profileName)
+    ? ""
+    : (profileName.split(/\s+/)[0] ?? "");
 
   // Empty by default — a widget only shows up once picked from "Add widget".
   const [activeWidgetIds, setActiveWidgetIds] = React.useState<
@@ -152,20 +207,54 @@ export function HomeDashboard() {
   return (
     <WorkspaceDashboardLayout
       composer={
-        <WorkspaceComposer
-          onSubmit={openPersonalChat}
-          placeholder={
-            pendingChat
-              ? `Message ${agent?.name ?? "your agent"} …`
-              : "Ask anything, start a task, or brief your agents…"
-          }
-          tools={HOME_COMPOSER_TOOLS}
-          wide={Boolean(pendingChat) && isChatExpanded}
-        />
+        <>
+          {/* Suggestions sit above the composer, so the input stays the last
+              thing before the edge of the surface. They stand down once a
+              conversation exists — by then the composer has a subject and the
+              suggestions would only compete with it. */}
+          {pendingChat ? null : (
+            <div className="mx-auto mb-4 grid w-full max-w-2xl grid-cols-3 gap-2.5">
+              {PROMPTS.map((prompt) => (
+                <button
+                  className="buzz-glass buzz-glass-interactive buzz-press buzz-press-surface rounded-xl border-0 p-3 text-left"
+                  data-testid="workspace-prompt"
+                  key={prompt.title}
+                  onClick={() => openPersonalChat(prompt.title)}
+                  type="button"
+                >
+                  <span className="grid size-6 place-items-center rounded-lg bg-accent text-accent-foreground">
+                    <prompt.icon className="size-3" />
+                  </span>
+                  <b className="mt-2.5 block text-2xs font-semibold text-foreground">
+                    {prompt.title}
+                  </b>
+                  <span className="text-2xs text-muted-foreground">
+                    {prompt.hint}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          <WorkspaceComposer
+            onSubmit={openPersonalChat}
+            placeholder={
+              pendingChat
+                ? `Message ${agent?.name ?? "your agent"} …`
+                : "Ask anything, start a task, or brief your agents…"
+            }
+            tools={HOME_COMPOSER_TOOLS}
+            wide={Boolean(pendingChat) && isChatExpanded}
+          />
+        </>
       }
       kicker="Personal workspace"
       orbTone={tone}
-      title="What should we work on?"
+      subtitle="Three automations ran overnight and five actions are waiting for you."
+      title={
+        firstName
+          ? `${greetingForHour(new Date().getHours())}, ${firstName}`
+          : greetingForHour(new Date().getHours())
+      }
       widgetOptions={WIDGETS.map((widget) => ({
         id: widget.id,
         label: widget.label,
@@ -174,23 +263,28 @@ export function HomeDashboard() {
         onToggle: () => toggleWidget(widget.id),
       }))}
     >
-      <div className="mt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-6">
-        <div className="flex flex-col gap-3">
+      {/* Three columns only when there is room for them. Below that the orb
+          keeps its fixed 196px while the flanking columns collapse to ~110px,
+          which wraps every card headline onto four lines. Stack instead: orb
+          first, because it is the subject. */}
+      <div className="mt-8 flex flex-col items-center gap-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-8">
+        <div className="flex w-full flex-col gap-3">
           {activeWidgets
             .filter((widget) => widget.column === "left")
             .map((widget) => widget.render(agent?.name ?? "Conductor"))}
         </div>
 
-        {/* Sized to Spaces' orbit zone (150px), which is the composition this
-            dashboard shares a layout with — a taller solo orb read as
-            top-heavy next to it. */}
+        {/* Larger than Spaces' 150px orbit zone: there the orb shares the
+            composition, here it is alone and carries the screen. `order-first`
+            puts it above the stacked columns on narrow surfaces, since it is
+            the subject rather than a flanking element. */}
         <WorkspaceOrbSlot
-          className="size-[150px]"
+          className="order-first size-[196px] lg:order-none"
           id="dashboard"
           testId="workspace-hero-orb"
         />
 
-        <div className="flex flex-col gap-3">
+        <div className="flex w-full flex-col gap-3">
           {activeWidgets
             .filter((widget) => widget.column === "right")
             .map((widget) => widget.render(agent?.name ?? "Conductor"))}

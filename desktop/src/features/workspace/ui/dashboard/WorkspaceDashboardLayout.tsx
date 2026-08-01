@@ -62,6 +62,9 @@ export function WorkspaceDashboardLayout({
       data-testid="workspace-dashboard"
     >
       <WorkspaceHeroOrbLayer tone={orbTone}>
+        {/* Same light source as Projects, so glass panels here have something
+            to refract instead of blurring flat darkness. */}
+        <div aria-hidden="true" className="buzz-depth-field" />
         <WorkspaceSurfaceBars showConversationToggle />
 
         {hasChat ? null : (
@@ -248,7 +251,10 @@ export function WorkspaceInsightCard({
   return (
     <article
       className={cn(
-        "w-full rounded-2xl border border-border bg-background/70 p-4 shadow-sm backdrop-blur-sm",
+        // Was a translucent tint plus backdrop-blur-sm with nothing behind it
+        // to refract — the exact failure the reference scan found on Revolut.
+        // Now the shared glass surface over the depth field this layout mounts.
+        "buzz-glass w-full rounded-2xl border-0 p-4 shadow-none",
         className,
       )}
       data-testid="workspace-insight-card"
