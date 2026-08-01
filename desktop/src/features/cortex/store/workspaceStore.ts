@@ -96,7 +96,7 @@ export function deserializeWorkspace(raw: string | null): WorkspaceState {
   if (!raw) return createWorkspaceState();
   try {
     const parsed = JSON.parse(raw) as WorkspaceState;
-    if (!parsed?.panes || !parsed.panes[parsed.focusedPaneId]) {
+    if (!parsed?.panes?.[parsed.focusedPaneId]) {
       return createWorkspaceState();
     }
     return parsed;
