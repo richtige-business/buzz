@@ -1,6 +1,13 @@
 import * as React from "react";
 import type { ReactNode } from "react";
-import { FileText, Maximize2, Minimize2, PenLine, Search, Users } from "lucide-react";
+import {
+  FileText,
+  Maximize2,
+  Minimize2,
+  PenLine,
+  Search,
+  Users,
+} from "lucide-react";
 import { MembersSidebar } from "@/features/channels/ui/MembersSidebar";
 
 import { cn } from "@/shared/lib/cn";
@@ -118,7 +125,9 @@ export function AgentTerminalChat({
       (messagesQuery.data ?? [])
         .filter((event) => event.kind === KIND_AGENT_TOOL_ACTIVITY)
         .map(parseDurableToolActivity)
-        .filter((activity): activity is DurableToolActivity => activity !== null),
+        .filter(
+          (activity): activity is DurableToolActivity => activity !== null,
+        ),
     [messagesQuery.data],
   );
 
@@ -247,7 +256,9 @@ export function AgentTerminalChat({
                   ),
                 )}
                 {channel && messagesQuery.isLoading ? (
-                  <p className="text-xs text-muted-foreground">Loading messages…</p>
+                  <p className="text-xs text-muted-foreground">
+                    Loading messages…
+                  </p>
                 ) : null}
                 {channel && messagesQuery.isError ? (
                   <p className="text-xs text-destructive">
@@ -263,8 +274,12 @@ export function AgentTerminalChat({
                     data-testid="terminal-durable-tool-call"
                     key={activity.toolCallId}
                   >
-                    <p className="font-medium text-foreground">{activity.title}</p>
-                    <p className="mt-1 text-muted-foreground">{activity.status}</p>
+                    <p className="font-medium text-foreground">
+                      {activity.title}
+                    </p>
+                    <p className="mt-1 text-muted-foreground">
+                      {activity.status}
+                    </p>
                     {activity.result ? (
                       <p className="mt-2 whitespace-pre-wrap text-muted-foreground">
                         {activity.result}
@@ -342,7 +357,10 @@ function LiveAgentActivity({ item }: { item: TranscriptItem }) {
 
   if (item.type === "message" && item.role === "assistant" && item.text) {
     return (
-      <p className="text-xs leading-relaxed text-foreground" data-testid="terminal-token-stream">
+      <p
+        className="text-xs leading-relaxed text-foreground"
+        data-testid="terminal-token-stream"
+      >
         {item.text}
       </p>
     );
@@ -355,7 +373,9 @@ function isRenderableChatMessage(event: RelayEvent): boolean {
   // The channel window can contain metadata and ephemeral observer records;
   // this focused surface shows only authored prose. Durable tool activity is
   // merged as a dedicated block by AgentConversationTimeline in the next step.
-  return event.content.trim().length > 0 && (event.kind === 1 || event.kind === 9);
+  return (
+    event.content.trim().length > 0 && (event.kind === 1 || event.kind === 9)
+  );
 }
 
 type DurableToolActivity = {
@@ -365,7 +385,9 @@ type DurableToolActivity = {
   result: string;
 };
 
-function parseDurableToolActivity(event: RelayEvent): DurableToolActivity | null {
+function parseDurableToolActivity(
+  event: RelayEvent,
+): DurableToolActivity | null {
   try {
     const value = JSON.parse(event.content) as Partial<DurableToolActivity>;
     if (

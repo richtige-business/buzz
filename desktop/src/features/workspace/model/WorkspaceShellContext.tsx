@@ -2,7 +2,10 @@ import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { attachManagedAgentToChannel } from "@/features/agents/channelAgents";
-import { channelsQueryKey, upsertCachedChannel } from "@/features/channels/hooks";
+import {
+  channelsQueryKey,
+  upsertCachedChannel,
+} from "@/features/channels/hooks";
 import {
   createChannel,
   listManagedAgents,
@@ -89,8 +92,7 @@ export function WorkspaceShellProvider({
 }) {
   const [area, setAreaState] = React.useState<WorkspaceArea>("home");
   const queryClient = useQueryClient();
-  const [activeAgentId, setActiveAgentId] =
-    React.useState<string>("");
+  const [activeAgentId, setActiveAgentId] = React.useState<string>("");
   const [activeApp, setActiveApp] = React.useState<string | null>(null);
   const [resourceScope, setResourceScope] =
     React.useState<ResourceScope>("home");
@@ -103,10 +105,13 @@ export function WorkspaceShellProvider({
   const pendingChatRef = React.useRef<PendingChat | null>(null);
   const [isChatExpanded, setIsChatExpanded] = React.useState(false);
 
-  const setActivePersonalChat = React.useCallback((next: PendingChat | null) => {
-    pendingChatRef.current = next;
-    setPendingChat(next);
-  }, []);
+  const setActivePersonalChat = React.useCallback(
+    (next: PendingChat | null) => {
+      pendingChatRef.current = next;
+      setPendingChat(next);
+    },
+    [],
+  );
 
   const startChat = React.useCallback(
     async (prompt: string, agent: WorkspaceAgent) => {
@@ -120,28 +125,29 @@ export function WorkspaceShellProvider({
       setActivePersonalChat(creating);
 
       try {
-          // This is an ordinary private stream channel. Its only special
-          // property is the durable classification used by Recent Chats.
-          const channel = await createChannel({
-            name: creating.title || "New agent chat",
-            channelType: "stream",
-            visibility: "private",
-            conversationKind: "personal_agent",
-          });
-          queryClient.setQueryData<Channel[]>(channelsQueryKey, (current) =>
-            upsertCachedChannel(current, channel),
-          );
-          const managed = await listManagedAgents();
-          const managedAgent = managed.find(
-            (candidate) => candidate.pubkey.toLowerCase() === agent.pubkey.toLowerCase(),
-          );
-          if (!managedAgent) {
-            throw new Error("The selected agent is no longer available.");
-          }
-          await attachManagedAgentToChannel(channel.id, { agent: managedAgent });
-          await sendChannelMessage(channel.id, prompt, null, [], [agent.pubkey]);
+        // This is an ordinary private stream channel. Its only special
+        // property is the durable classification used by Recent Chats.
+        const channel = await createChannel({
+          name: creating.title || "New agent chat",
+          channelType: "stream",
+          visibility: "private",
+          conversationKind: "personal_agent",
+        });
+        queryClient.setQueryData<Channel[]>(channelsQueryKey, (current) =>
+          upsertCachedChannel(current, channel),
+        );
+        const managed = await listManagedAgents();
+        const managedAgent = managed.find(
+          (candidate) =>
+            candidate.pubkey.toLowerCase() === agent.pubkey.toLowerCase(),
+        );
+        if (!managedAgent) {
+          throw new Error("The selected agent is no longer available.");
+        }
+        await attachManagedAgentToChannel(channel.id, { agent: managedAgent });
+        await sendChannelMessage(channel.id, prompt, null, [], [agent.pubkey]);
 
-          const current = pendingChatRef.current;
+        const current = pendingChatRef.current;
         if (current === creating) {
           setActivePersonalChat({ ...creating, channel, phase: "ready" });
         }
@@ -152,7 +158,10 @@ export function WorkspaceShellProvider({
           setActivePersonalChat({
             ...creating,
             phase: "error",
-            error: error instanceof Error ? error.message : "Could not start agent chat.",
+            error:
+              error instanceof Error
+                ? error.message
+                : "Could not start agent chat.",
           });
         }
         return false;
@@ -173,13 +182,20 @@ export function WorkspaceShellProvider({
         setActivePersonalChat({
           ...current,
           phase: "error",
-          error: "The chat is still being created. Please send again in a moment.",
+          error:
+            "The chat is still being created. Please send again in a moment.",
         });
         return false;
       }
       const channelId = current.channel.id;
       try {
-        await sendChannelMessage(channelId, prompt, null, [], [current.agent.pubkey]);
+        await sendChannelMessage(
+          channelId,
+          prompt,
+          null,
+          [],
+          [current.agent.pubkey],
+        );
         return true;
       } catch (error: unknown) {
         const active = pendingChatRef.current;
@@ -189,7 +205,8 @@ export function WorkspaceShellProvider({
         setActivePersonalChat({
           ...active,
           phase: "error",
-          error: error instanceof Error ? error.message : "Could not send message.",
+          error:
+            error instanceof Error ? error.message : "Could not send message.",
         });
         return false;
       }

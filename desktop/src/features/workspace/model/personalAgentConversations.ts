@@ -12,8 +12,12 @@ export function isPersonalAgentConversation(channel: Channel): boolean {
 }
 
 /** The third participant permanently turns the same channel into a Space. */
-export function shouldPromotePersonalAgentConversation(channel: Channel): boolean {
-  return channel.conversationKind === "personal_agent" && channel.memberCount >= 3;
+export function shouldPromotePersonalAgentConversation(
+  channel: Channel,
+): boolean {
+  return (
+    channel.conversationKind === "personal_agent" && channel.memberCount >= 3
+  );
 }
 
 /** Most recently active chats first; channels promoted to Spaces are excluded. */

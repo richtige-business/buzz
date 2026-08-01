@@ -35,13 +35,18 @@ test("Recent Chats excludes a personal classification once a third member joined
     channel("promoted", { memberCount: 3 }),
   ]);
 
-  assert.deepEqual(chats.map((chat) => chat.id), ["two-members"]);
+  assert.deepEqual(
+    chats.map((chat) => chat.id),
+    ["two-members"],
+  );
 });
 
 test("a classified chat promotes only when its third member arrives", () => {
   assert.equal(shouldPromotePersonalAgentConversation(channel("two")), false);
   assert.equal(
-    shouldPromotePersonalAgentConversation(channel("three", { memberCount: 3 })),
+    shouldPromotePersonalAgentConversation(
+      channel("three", { memberCount: 3 }),
+    ),
     true,
   );
 });

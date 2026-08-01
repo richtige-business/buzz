@@ -38,7 +38,9 @@ export function WorkspaceSurfaceBars({
     ) {
       return;
     }
-    shell.setActiveAgentId((agents.find((agent) => agent.conductor) ?? agents[0]).id);
+    shell.setActiveAgentId(
+      (agents.find((agent) => agent.conductor) ?? agents[0]).id,
+    );
   }, [agents, shell]);
 
   if (!shell) {

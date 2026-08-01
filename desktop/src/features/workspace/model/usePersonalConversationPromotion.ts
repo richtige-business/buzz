@@ -10,7 +10,9 @@ import type { Channel } from "@/shared/api/types";
  * Clears the personal-only classification once membership has reached three.
  * The channel ID and its complete history are deliberately retained.
  */
-export function usePersonalConversationPromotion(channel: Channel | null): void {
+export function usePersonalConversationPromotion(
+  channel: Channel | null,
+): void {
   const queryClient = useQueryClient();
   const promotedChannelId = React.useRef<string | null>(null);
 

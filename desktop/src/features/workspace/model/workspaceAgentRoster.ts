@@ -49,10 +49,17 @@ export function buildWorkspaceRoster(
     })
     .sort((left, right) => {
       if (left.conductor !== right.conductor) return left.conductor ? -1 : 1;
-      const leftStarter = left.personaId ? starterOrder.get(left.personaId) : undefined;
-      const rightStarter = right.personaId ? starterOrder.get(right.personaId) : undefined;
+      const leftStarter = left.personaId
+        ? starterOrder.get(left.personaId)
+        : undefined;
+      const rightStarter = right.personaId
+        ? starterOrder.get(right.personaId)
+        : undefined;
       if (leftStarter !== undefined || rightStarter !== undefined) {
-        return (leftStarter ?? Number.MAX_SAFE_INTEGER) - (rightStarter ?? Number.MAX_SAFE_INTEGER);
+        return (
+          (leftStarter ?? Number.MAX_SAFE_INTEGER) -
+          (rightStarter ?? Number.MAX_SAFE_INTEGER)
+        );
       }
       return left.pubkey.localeCompare(right.pubkey);
     });
