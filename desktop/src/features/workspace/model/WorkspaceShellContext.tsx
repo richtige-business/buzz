@@ -33,7 +33,16 @@ type WorkspaceShellValue = {
   /** Unread count rendered on the Inbox icon in the top chrome. */
   inboxBadgeCount: number;
   setInboxBadgeCount: (count: number) => void;
+  /**
+   * A conversation just started from a dashboard composer. It carries the
+   * prompt that opened it and renders at the design bundle's original window
+   * size rather than filling the surface.
+   */
+  pendingChat: PendingChat | null;
+  startChat: (prompt: string) => string;
 };
+
+export type PendingChat = { id: string; prompt: string };
 
 const WorkspaceShellContext = React.createContext<WorkspaceShellValue | null>(
   null,
@@ -53,6 +62,17 @@ export function WorkspaceShellProvider({
   const [conversationMode, setConversationMode] =
     React.useState<ConversationMode>("chat");
   const [inboxBadgeCount, setInboxBadgeCount] = React.useState(0);
+  const [pendingChat, setPendingChat] = React.useState<PendingChat | null>(
+    null,
+  );
+
+  // Mock for now: the prompt becomes the conversation's opening message and the
+  // agent replies from a fixture. Wiring this to a real run is the next step.
+  const startChat = React.useCallback((prompt: string) => {
+    const id = `draft-${crypto.randomUUID()}`;
+    setPendingChat({ id, prompt });
+    return id;
+  }, []);
 
   // Switching scope re-defaults the resource lens: Spaces shows Spaces-only,
   // Home shows Home-only. The user can still override per page.
@@ -75,6 +95,8 @@ export function WorkspaceShellProvider({
       setConversationMode,
       inboxBadgeCount,
       setInboxBadgeCount,
+      pendingChat,
+      startChat,
     }),
     [
       area,
@@ -84,6 +106,8 @@ export function WorkspaceShellProvider({
       resourceScope,
       conversationMode,
       inboxBadgeCount,
+      pendingChat,
+      startChat,
     ],
   );
 

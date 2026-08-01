@@ -1,6 +1,14 @@
 import type * as React from "react";
-import { FileText, Globe, PenLine, Search } from "lucide-react";
+import {
+  FileText,
+  Globe,
+  PenLine,
+  Search,
+  Settings2,
+  Terminal as TerminalIcon,
+} from "lucide-react";
 
+import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { cn } from "@/shared/lib/cn";
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
 import { findWorkspaceAgent } from "@/features/workspace/model/workspaceAgents";
@@ -32,8 +40,27 @@ import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBa
  * Colour comes from Buzz tokens rather than the prototype's fixed palette, so
  * the surface reads as Nocturne in the dark theme and Daylight in the light one.
  */
-export function AgentTerminalChat({ chat }: { chat: WorkspaceChat }) {
+/** The surfaces the window opens beside the conversation. */
+const WINDOW_APPS = [
+  { id: "browser", label: "Browser", icon: Globe },
+  { id: "studio", label: "Studio", icon: PenLine },
+  { id: "terminal", label: "Terminal", icon: TerminalIcon },
+] as const;
+
+export function AgentTerminalChat({
+  chat,
+  floating = false,
+}: {
+  chat: WorkspaceChat;
+  /**
+   * Render at the design bundle's original window size (1180×626, centred)
+   * rather than filling the surface. Used for a conversation just started from
+   * a composer.
+   */
+  floating?: boolean;
+}) {
   const shell = useOptionalWorkspaceShell();
+  const { goSettings } = useAppNavigation();
   const agent = findWorkspaceAgent(chat.agentId);
   const tone = agent?.tone ?? "#9270b7";
   const isCanvas = shell?.conversationMode === "canvas";
@@ -47,7 +74,13 @@ export function AgentTerminalChat({ chat }: { chat: WorkspaceChat }) {
 
       {/* Fills the available surface: the window grows with the pane and the
           history scrolls inside it, rather than the whole column scrolling. */}
-      <div className="flex h-full min-h-0 w-full flex-col px-3 pb-4 pt-2">
+      <div
+        className={cn(
+          "flex h-full min-h-0 w-full flex-col px-3 pb-4 pt-2",
+          // Original window size from the bundle, centred on the surface.
+          floating && "mx-auto max-w-[1180px] justify-center",
+        )}
+      >
         {isCanvas ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <WorkspaceCanvasBody />
@@ -59,7 +92,13 @@ export function AgentTerminalChat({ chat }: { chat: WorkspaceChat }) {
             12px of air. The panel runs the full height of the row, so it
             reaches past the composer exactly as the bundle's `panelH = h + 76`
             does — no overlay, no covering the conversation. */}
-        <div className={cn("flex min-h-0 flex-1 gap-3", isCanvas && "hidden")}>
+        <div
+          className={cn(
+            "flex min-h-0 gap-3",
+            floating ? "h-[626px] flex-none" : "flex-1",
+            isCanvas && "hidden",
+          )}
+        >
           {/* flex-grow below 1 only makes sense against the panel; on its own
               the column must fill the surface, not 85% of it. */}
           <div
@@ -72,38 +111,35 @@ export function AgentTerminalChat({ chat }: { chat: WorkspaceChat }) {
             <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
               {/* The agent's identity lives in the window header itself, so the
                   window can use the full height of the surface. */}
+              {/* No traffic lights: the window cannot be closed, so controls
+                  that lead nowhere would only be decoration. The identity sits
+                  flush left instead. */}
               <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-4">
-                <span aria-hidden className="flex items-center gap-1.5">
-                  <i className="size-2.5 rounded-full bg-[#fa605c]" />
-                  <i className="size-2.5 rounded-full bg-[#f9bd45]" />
-                  <i className="size-2.5 rounded-full bg-[#56c84f]" />
-                </span>
-                <div className="ml-1 size-9 shrink-0">
+                <div className="size-9 shrink-0">
                   <GalaxyOrb color={tone} />
                 </div>
                 <h2 className="truncate text-lg font-semibold text-foreground">
                   {agent?.name ?? "Agent"}
                 </h2>
                 <div className="ml-auto flex items-center gap-1.5">
+                  {WINDOW_APPS.map((entry) => (
+                    <WindowAction
+                      icon={entry.icon}
+                      isActive={shell?.activeApp === entry.id}
+                      key={entry.id}
+                      label={entry.label}
+                      onSelect={() =>
+                        shell?.setActiveApp(
+                          shell.activeApp === entry.id ? null : entry.id,
+                        )
+                      }
+                    />
+                  ))}
                   <WindowAction
-                    icon={Globe}
-                    isActive={shell?.activeApp === "browser"}
-                    label="Browser"
-                    onSelect={() =>
-                      shell?.setActiveApp(
-                        shell.activeApp === "browser" ? null : "browser",
-                      )
-                    }
-                  />
-                  <WindowAction
-                    icon={PenLine}
-                    isActive={shell?.activeApp === "studio"}
-                    label="Studio"
-                    onSelect={() =>
-                      shell?.setActiveApp(
-                        shell.activeApp === "studio" ? null : "studio",
-                      )
-                    }
+                    icon={Settings2}
+                    isActive={false}
+                    label="Settings"
+                    onSelect={() => void goSettings()}
                   />
                 </div>
               </header>

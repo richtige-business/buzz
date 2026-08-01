@@ -46,7 +46,7 @@ const ORBIT = [
  * No Chat/Canvas switch here either.
  */
 export function SpacesDashboard() {
-  const { activeAgentId } = useWorkspaceShell();
+  const { activeAgentId, startChat } = useWorkspaceShell();
   const navigate = useNavigate();
 
   const conductor = WORKSPACE_AGENTS.find((agent) => agent.conductor);
@@ -60,7 +60,12 @@ export function SpacesDashboard() {
     <WorkspaceDashboardLayout
       composer={
         <WorkspaceComposer
-          onSubmit={() => void navigate({ to: "/messages/new" })}
+          onSubmit={(value) =>
+            void navigate({
+              to: "/chats/$chatId",
+              params: { chatId: startChat(value) },
+            })
+          }
           placeholder="Ask across your spaces, start a council, or brief your active agents…"
           tools={COMPOSER_TOOLS}
         />

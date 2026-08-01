@@ -151,3 +151,30 @@ export const WORKSPACE_CHATS: readonly WorkspaceChat[] = [
 export function findWorkspaceChat(id: string): WorkspaceChat | undefined {
   return WORKSPACE_CHATS.find((chat) => chat.id === id);
 }
+
+/**
+ * A conversation opened straight from a composer: the typed prompt becomes the
+ * opening message and the conductor acknowledges it.
+ *
+ * Mock reply for now — the real one arrives with the run/activity binding.
+ */
+export function buildDraftChat(id: string, prompt: string): WorkspaceChat {
+  return {
+    id,
+    title: prompt.length > 48 ? `${prompt.slice(0, 48)}…` : prompt,
+    agentId: "conductor",
+    status: "working",
+    turns: [
+      { role: "user", text: prompt },
+      {
+        role: "agent",
+        blocks: [
+          {
+            kind: "text",
+            text: "Working on it — I am pulling the context together and will delegate what the specialists should pick up.",
+          },
+        ],
+      },
+    ],
+  };
+}

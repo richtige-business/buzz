@@ -11,7 +11,6 @@ import {
 
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
 import { findWorkspaceAgent } from "@/features/workspace/model/workspaceAgents";
-import { WORKSPACE_CHATS } from "@/features/workspace/model/workspaceChats";
 import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import {
   HOME_COMPOSER_TOOLS,
@@ -55,16 +54,17 @@ const PROMPTS = [
  * control is local to a conversation.
  */
 export function HomeDashboard() {
-  const { activeAgentId } = useWorkspaceShell();
+  const { activeAgentId, startChat } = useWorkspaceShell();
   const navigate = useNavigate();
   const agent = findWorkspaceAgent(activeAgentId);
   const tone = agent?.tone ?? "#9270b7";
-  // Sending from the dashboard opens the personal agent conversation rather
-  // than Buzz's new-message flow, which belongs to Spaces.
-  const openPersonalChat = () =>
+
+  // Sending from the dashboard opens the agent conversation carrying what was
+  // typed, rather than Buzz's new-message flow, which belongs to Spaces.
+  const openPersonalChat = (prompt: string) =>
     navigate({
       to: "/chats/$chatId",
-      params: { chatId: WORKSPACE_CHATS[0].id },
+      params: { chatId: startChat(prompt) },
     });
 
   return (
@@ -79,7 +79,7 @@ export function HomeDashboard() {
                 className="rounded-xl border border-border bg-card/60 p-3 text-left transition-colors hover:bg-card"
                 data-testid="workspace-prompt"
                 key={prompt.title}
-                onClick={() => void openPersonalChat()}
+                onClick={() => void openPersonalChat(prompt.title)}
                 type="button"
               >
                 <span className="grid size-6 place-items-center rounded-lg bg-accent text-accent-foreground">
@@ -95,7 +95,7 @@ export function HomeDashboard() {
             ))}
           </div>
           <WorkspaceComposer
-            onSubmit={() => void openPersonalChat()}
+            onSubmit={(value) => void openPersonalChat(value)}
             placeholder="Ask anything, start a task, or brief your agents…"
             tools={HOME_COMPOSER_TOOLS}
           />
