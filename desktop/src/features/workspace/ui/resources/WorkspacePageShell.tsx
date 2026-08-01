@@ -49,7 +49,12 @@ export function WorkspacePageShell({
     >
       <WorkspaceSurfaceBars />
 
-      <div className="mx-auto w-full max-w-5xl px-[7.5%] pb-14 pt-6">
+      {/* One width constraint, matching Buzz's own Projects and Agents pages
+          (max-w-6xl). The reference's 7.5% gutter stood alone there; combining
+          it with a max-width capped the content at ~830px and left a third of
+          the surface unused, and made the column jump when moving between a
+          workspace page and a Buzz one. */}
+      <div className="mx-auto w-full max-w-6xl px-8 pb-14 pt-6">
         <div className="mb-7 flex items-end justify-between gap-4">
           <div>
             <h2 className="mb-1 text-xl font-medium tracking-tight text-foreground">
