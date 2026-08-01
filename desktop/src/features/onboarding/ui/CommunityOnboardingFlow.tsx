@@ -16,6 +16,7 @@ import {
 import { useAvatarPresentation } from "@/features/profile/avatarPresentationStore";
 import { registerAvatarWhenReady } from "@/features/profile/avatarProfileSync";
 import { profileQueryKey } from "@/features/profile/hooks";
+import { AgentOrb, type AgentOrbIdentity } from "@/features/agents/ui/AgentOrb";
 import { ProfileAvatar } from "@/features/profile/ui/ProfileAvatar";
 import {
   parseEmojiAvatarDataUrl,
@@ -49,10 +50,15 @@ function isRelayMembershipDeniedError(error: unknown): boolean {
   );
 }
 
-const STARTER_PERSONA_ANIMATIONS: Record<string, string> = {
-  Fizz: "/onboarding/starter-team/fizz.png",
-  Honey: "/onboarding/starter-team/honey.png",
-  Bumble: "/onboarding/starter-team/bumble.png",
+/**
+ * Starter personas rendered as agent orbs. Assigned by the retired
+ * characters' own colours - Fizz yellow-green, Honey rust, Bumble blue - so
+ * anyone who saw the old art still recognises who is who.
+ */
+const STARTER_PERSONA_IDENTITIES: Record<string, AgentOrbIdentity> = {
+  Fizz: "solar",
+  Honey: "rose",
+  Bumble: "azure",
 };
 
 /** Fade duration for the "entering" curtain over the mounting app. */
@@ -626,20 +632,24 @@ export function CommunityOnboardingFlow({
                 {starterPersonas.length > 0 ? (
                   <div className="flex flex-wrap justify-center gap-8">
                     {starterPersonas.map((persona) => {
-                      const animationUrl =
-                        STARTER_PERSONA_ANIMATIONS[persona.displayName];
+                      const orbIdentity =
+                        STARTER_PERSONA_IDENTITIES[persona.displayName];
                       return (
                         <div
                           className="flex w-40 flex-col items-center gap-3"
                           key={persona.id}
                         >
-                          {animationUrl ? (
-                            <img
-                              alt={`${persona.displayName} animated character`}
-                              className="h-40 w-40 object-contain"
+                          {orbIdentity ? (
+                            <span
                               data-testid={`starter-persona-${persona.displayName.toLowerCase()}`}
-                              src={animationUrl}
-                            />
+                            >
+                              <AgentOrb
+                                identity={orbIdentity}
+                                label={persona.displayName}
+                                size={160}
+                                state="dreaming"
+                              />
+                            </span>
                           ) : (
                             <ProfileAvatar
                               avatarUrl={persona.avatarUrl}

@@ -4,18 +4,29 @@ import {
   isWelcomeKickoffStageExiting,
   type WelcomeKickoffStagePhase,
 } from "@/features/onboarding/useWelcomeKickoffStage";
+import { AgentOrb, type AgentOrbIdentity } from "@/features/agents/ui/AgentOrb";
 import { cn } from "@/shared/lib/cn";
 
 type StageCharacter = {
   name: string;
-  animationUrl: string;
+  identity: AgentOrbIdentity;
 };
 
-/** Same animated APNGs the "Meet your starter team" onboarding step uses. */
+/**
+ * The starter team, now rendered as agent orbs.
+ *
+ * The names stay. What changes is that an agent looks like an agent
+ * everywhere in the app instead of like a claymation mascot in onboarding and
+ * something else afterwards - which is the inconsistency this replaces.
+ *
+ * Identities are assigned by the characters' own colours rather than by
+ * feeling: Fizz was yellow-green, Honey rust-red, Bumble blue. Emerald and
+ * iris stay unassigned so later agents have somewhere to go.
+ */
 const STAGE_CHARACTERS: readonly StageCharacter[] = [
-  { name: "Fizz", animationUrl: "/onboarding/starter-team/fizz.png" },
-  { name: "Honey", animationUrl: "/onboarding/starter-team/honey.png" },
-  { name: "Bumble", animationUrl: "/onboarding/starter-team/bumble.png" },
+  { name: "Fizz", identity: "solar" },
+  { name: "Honey", identity: "rose" },
+  { name: "Bumble", identity: "azure" },
 ];
 
 const STAGE_EXIT_ANIMATION = "motion-kickoff-stage-exit";
@@ -62,14 +73,16 @@ export function WelcomeKickoffStage({
       onAnimationEnd={handleAnimationEnd}
     >
       {STAGE_CHARACTERS.map((character, index) => (
-        <img
-          alt=""
-          className="motion-kickoff-character-enter h-16 w-16 object-contain"
+        <span
+          className="motion-kickoff-character-enter"
           data-testid={`welcome-kickoff-stage-${character.name.toLowerCase()}`}
           key={character.name}
-          src={character.animationUrl}
           style={{ "--stagger-index": index } as React.CSSProperties}
-        />
+        >
+          {/* Dreaming: the team is present and holding something, but has not
+              been asked anything yet. Idle would say nothing is happening. */}
+          <AgentOrb identity={character.identity} size={64} state="dreaming" />
+        </span>
       ))}
     </div>
   );
