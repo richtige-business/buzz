@@ -44,13 +44,13 @@ type WorkspaceShellValue = {
   setInboxBadgeCount: (count: number) => void;
   /** A real personal-agent channel currently open above the dashboard. */
   pendingChat: PendingChat | null;
-  startChat: (prompt: string, agent: WorkspaceAgent) => void;
+  startChat: (prompt: string, agent: WorkspaceAgent) => Promise<boolean>;
   /**
    * What a dashboard composer submits: appends to the open conversation, or
    * starts one if none is running. Sending must never replace the conversation
    * the user is already in.
    */
-  sendChatPrompt: (prompt: string, agent: WorkspaceAgent) => void;
+  sendChatPrompt: (prompt: string, agent: WorkspaceAgent) => Promise<boolean>;
   endChat: () => void;
   /**
    * Whether the dashboard's chat panel has dropped its column width and taken
@@ -109,7 +109,7 @@ export function WorkspaceShellProvider({
   }, []);
 
   const startChat = React.useCallback(
-    (prompt: string, agent: WorkspaceAgent) => {
+    async (prompt: string, agent: WorkspaceAgent) => {
       const creating: PendingChat = {
         channel: null,
         agent,
@@ -119,8 +119,7 @@ export function WorkspaceShellProvider({
       };
       setActivePersonalChat(creating);
 
-      void (async () => {
-        try {
+      try {
           // This is an ordinary private stream channel. Its only special
           // property is the durable classification used by Recent Chats.
           const channel = await createChannel({
@@ -143,20 +142,21 @@ export function WorkspaceShellProvider({
           await sendChannelMessage(channel.id, prompt, null, [], [agent.pubkey]);
 
           const current = pendingChatRef.current;
-          if (current === creating) {
-            setActivePersonalChat({ ...creating, channel, phase: "ready" });
-          }
-        } catch (error) {
-          const current = pendingChatRef.current;
-          if (current === creating) {
-            setActivePersonalChat({
-              ...creating,
-              phase: "error",
-              error: error instanceof Error ? error.message : "Could not start agent chat.",
-            });
-          }
+        if (current === creating) {
+          setActivePersonalChat({ ...creating, channel, phase: "ready" });
         }
-      })();
+        return true;
+      } catch (error) {
+        const current = pendingChatRef.current;
+        if (current === creating) {
+          setActivePersonalChat({
+            ...creating,
+            phase: "error",
+            error: error instanceof Error ? error.message : "Could not start agent chat.",
+          });
+        }
+        return false;
+      }
     },
     [queryClient, setActivePersonalChat],
   );
@@ -164,11 +164,10 @@ export function WorkspaceShellProvider({
   // Every follow-up uses the same channel. While setup is in progress we keep
   // the composer available, but do not manufacture an in-memory transcript.
   const sendChatPrompt = React.useCallback(
-    (prompt: string, agent: WorkspaceAgent) => {
+    async (prompt: string, agent: WorkspaceAgent) => {
       const current = pendingChatRef.current;
       if (!current) {
-        startChat(prompt, agent);
-        return;
+        return startChat(prompt, agent);
       }
       if (!current.channel || current.phase !== "ready") {
         setActivePersonalChat({
@@ -176,26 +175,24 @@ export function WorkspaceShellProvider({
           phase: "error",
           error: "The chat is still being created. Please send again in a moment.",
         });
-        return;
+        return false;
       }
       const channelId = current.channel.id;
-      void sendChannelMessage(
-        channelId,
-        prompt,
-        null,
-        [],
-        [current.agent.pubkey],
-      ).catch((error: unknown) => {
+      try {
+        await sendChannelMessage(channelId, prompt, null, [], [current.agent.pubkey]);
+        return true;
+      } catch (error: unknown) {
         const active = pendingChatRef.current;
         if (!active || active.channel?.id !== channelId) {
-          return;
+          return false;
         }
         setActivePersonalChat({
           ...active,
           phase: "error",
           error: error instanceof Error ? error.message : "Could not send message.",
         });
-      });
+        return false;
+      }
     },
     [setActivePersonalChat, startChat],
   );
