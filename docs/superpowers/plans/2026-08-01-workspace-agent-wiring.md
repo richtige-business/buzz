@@ -81,31 +81,54 @@ Expected: FAIL — `Cannot find module './agentTone.ts'`.
 /**
  * Orb tints, transferred from the design reference (`workspace-pages-v5.html`).
  *
- * The tint is derived, never authored: a new agent gets a stable colour with
- * nobody assigning one, and the same agent is the same colour on every machine.
+ * The reference assigns a tone per role, so the agents it names take theirs by
+ * definition. Anything it does not name — a user-created agent — derives a
+ * stable tone from its persona ID instead, so nobody has to pick a colour.
  */
 
 /** The reference's conductor purple. Reserved — no specialist may take it. */
 export const CONDUCTOR_TONE = "#9270b7";
 
+/** The reference's own per-role assignments for the starter team. */
+const REFERENCE_TONES: Partial<Record<string, string>> = {
+  "builtin:honey": "#5d9eb5",
+  "builtin:bumble": "#7aa276",
+};
+
+/** Fallback pool for agents the reference never named. */
 const SPECIALIST_TONES = ["#5d9eb5", "#b27692", "#7aa276", "#ba8c58"] as const;
 
 export function agentTone(personaId: string, conductor: boolean): string {
   if (conductor) {
     return CONDUCTOR_TONE;
   }
-  let hash = 0;
+  const assigned = REFERENCE_TONES[personaId];
+  if (assigned) {
+    return assigned;
+  }
+  let hash = 2166136261;
   for (let i = 0; i < personaId.length; i += 1) {
-    hash = (hash * 31 + personaId.charCodeAt(i)) | 0;
+    hash ^= personaId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
   }
   return SPECIALIST_TONES[Math.abs(hash) % SPECIALIST_TONES.length];
 }
 ```
 
+The explicit assignments are not a shortcut around a hard hash — they are the
+requirement. `workspace-pages-v5.html` carries `data-name="Research"` with
+`--tone:#5d9eb5` and `data-name="Builder"` with `--tone:#7aa276`. A pure hash
+would also fail here regardless: `builtin:honey` and `builtin:bumble` collide
+in four buckets under both a 31-polynomial and FNV-1a, and picking a hash that
+separates those two particular strings is fitting the function to the test.
+
 - [ ] **Step 4: Run the test and confirm it passes**
 
 Run: `cd desktop && pnpm test`
-Expected: PASS. If "distinct tones" fails, the two persona IDs collided — extend `SPECIALIST_TONES` order rather than changing the hash, and re-run.
+Expected: PASS, including the assignment test. If a *new* persona ID ever
+collides in the fallback pool, add it to `REFERENCE_TONES` with the tone the
+design intends. Never extend the palette with a colour the reference does not
+define, and never weaken the distinctness assertion.
 
 - [ ] **Step 5: Commit**
 

@@ -296,3 +296,67 @@ fn refresh_builtin_agent_avatars_updates_uploaded_media_urls() {
     assert_eq!(migrated[3]["avatar_url"], embedded_hash_url);
     assert_eq!(migrated[3]["updated_at"], "before");
 }
+
+
+#[test]
+fn refresh_builtin_agent_avatars_recognises_every_superseded_generation() {
+    use sha2::{Digest as _, Sha256};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("managed-agents.json");
+    let generation_one = "data:image/png;base64,generation-one";
+    let generation_two = "data:image/png;base64,generation-two";
+    let generation_one_hash = hex::encode(Sha256::digest(generation_one.as_bytes()));
+    let generation_two_hash = hex::encode(Sha256::digest(generation_two.as_bytes()));
+    // The same persona listed once per superseded generation, oldest first.
+    let legacy_avatars = [
+        LegacyBuiltInAvatar {
+            persona_id: "builtin:fizz",
+            data_url_sha256: generation_one_hash.as_str(),
+            sanitized_media_sha256: "",
+            persona_content_hash: "",
+        },
+        LegacyBuiltInAvatar {
+            persona_id: "builtin:fizz",
+            data_url_sha256: generation_two_hash.as_str(),
+            sanitized_media_sha256: "",
+            persona_content_hash: "",
+        },
+    ];
+    let records = serde_json::json!([
+        {
+            "name": "skipped-a-generation",
+            "pubkey": "skipped-a-generation",
+            "persona_id": "builtin:fizz",
+            "avatar_url": generation_one,
+            "updated_at": "before"
+        },
+        {
+            "name": "current-generation",
+            "pubkey": "current-generation",
+            "persona_id": "builtin:fizz",
+            "avatar_url": generation_two,
+            "updated_at": "before"
+        },
+        {
+            "name": "customized",
+            "pubkey": "customized",
+            "persona_id": "builtin:fizz",
+            "avatar_url": "data:image/png;base64,the-user-picked-this",
+            "updated_at": "before"
+        }
+    ]);
+    std::fs::write(&path, serde_json::to_vec_pretty(&records).unwrap()).unwrap();
+
+    refresh_builtin_agent_avatars_in_file(&path, &legacy_avatars, "after");
+
+    let migrated: Vec<serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let orb = crate::managed_agents::built_in_persona_avatar_url("builtin:fizz").unwrap();
+    assert_eq!(migrated[0]["avatar_url"], orb);
+    assert_eq!(migrated[1]["avatar_url"], orb);
+    assert_eq!(
+        migrated[2]["avatar_url"],
+        "data:image/png;base64,the-user-picked-this"
+    );
+}

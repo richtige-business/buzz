@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { CONDUCTOR_AGENT_ID } from "@/features/workspace/model/workspaceAgents";
+import { CONDUCTOR_PERSONA_ID } from "@/features/onboarding/welcomeGuide";
 
 /**
  * Cross-cutting workspace shell state.
@@ -62,7 +62,7 @@ export function WorkspaceShellProvider({
 }) {
   const [area, setAreaState] = React.useState<WorkspaceArea>("home");
   const [activeAgentId, setActiveAgentId] =
-    React.useState<string>(CONDUCTOR_AGENT_ID);
+    React.useState<string>(CONDUCTOR_PERSONA_ID);
   const [activeApp, setActiveApp] = React.useState<string | null>(null);
   const [resourceScope, setResourceScope] =
     React.useState<ResourceScope>("home");

@@ -291,53 +291,60 @@ test("existing Welcome starter needs no update when runtime already matches", ()
 
 test("welcome team starter definitions and role identities are stable", () => {
   assert.equal(WELCOME_TEAM_ID, "builtin-team:welcome");
-  assert.deepEqual(WELCOME_TEAM_STARTERS, [
-    { name: "Fizz", personaId: "builtin:fizz", role: "lead" },
-    { name: "Honey", personaId: "builtin:honey", role: "teammate" },
-    { name: "Bumble", personaId: "builtin:bumble", role: "teammate" },
-  ]);
+  assert.deepEqual(
+    WELCOME_TEAM_STARTERS.map(({ name, personaId, role }) => ({
+      name,
+      personaId,
+      role,
+    })),
+    [
+      { name: "Conductor", personaId: "builtin:fizz", role: "lead" },
+      { name: "Research", personaId: "builtin:bumble", role: "teammate" },
+      { name: "Builder", personaId: "builtin:honey", role: "teammate" },
+    ],
+  );
 });
 
 test("starter matching ignores user agents with a Welcome persona", () => {
-  const honey = WELCOME_TEAM_STARTERS[1];
-  const userHoney = makeAgent({
-    personaId: honey.personaId,
+  const research = WELCOME_TEAM_STARTERS[1];
+  const userResearch = makeAgent({
+    personaId: research.personaId,
     teamId: null,
   });
 
   assert.equal(
-    pickWelcomeTeamStarterAgentForRelay([userHoney], honey, RELAY_A),
+    pickWelcomeTeamStarterAgentForRelay([userResearch], research, RELAY_A),
     null,
   );
 });
 
 test("starter matching uses persona identity rather than display name", () => {
-  const honey = WELCOME_TEAM_STARTERS[1];
-  const renamedHoney = makeAgent({
-    name: "Honey the Helper",
-    personaId: honey.personaId,
+  const research = WELCOME_TEAM_STARTERS[1];
+  const renamedResearch = makeAgent({
+    name: "Research the Helper",
+    personaId: research.personaId,
   });
-  const nameOnlyHoney = makeAgent({ name: honey.name, pubkey: PUB_B });
+  const nameOnlyResearch = makeAgent({ name: research.name, pubkey: PUB_B });
 
   assert.equal(
     pickWelcomeTeamStarterAgentForRelay(
-      [nameOnlyHoney, renamedHoney],
-      honey,
+      [nameOnlyResearch, renamedResearch],
+      research,
       RELAY_A,
     ),
-    renamedHoney,
+    renamedResearch,
   );
 });
 
 test("starter matching is relay scoped and normalizes trailing slashes", () => {
-  const bumble = WELCOME_TEAM_STARTERS[2];
+  const builder = WELCOME_TEAM_STARTERS[2];
   const otherRelay = makeAgent({
-    personaId: bumble.personaId,
+    personaId: builder.personaId,
     relayUrl: RELAY_B,
     status: "running",
   });
   const matchingRelay = makeAgent({
-    personaId: bumble.personaId,
+    personaId: builder.personaId,
     relayUrl: `${RELAY_A}/`,
     pubkey: PUB_B,
   });
@@ -345,7 +352,7 @@ test("starter matching is relay scoped and normalizes trailing slashes", () => {
   assert.equal(
     pickWelcomeTeamStarterAgentForRelay(
       [otherRelay, matchingRelay],
-      bumble,
+      builder,
       RELAY_A,
     ),
     matchingRelay,

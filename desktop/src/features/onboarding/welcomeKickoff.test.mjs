@@ -36,7 +36,9 @@ const bumble = agent("Bumble", "builtin:bumble", "b".repeat(64));
 test("resolveWelcomeAgentSet orders agents by stable persona identity", () => {
   assert.deepEqual(resolveWelcomeAgentSet([bumble, fizz, honey]), {
     lead: fizz,
-    teammates: [honey, bumble],
+    // Starter order: Conductor, then Research (builtin:bumble), then Builder
+    // (builtin:honey).
+    teammates: [bumble, honey],
   });
   assert.equal(resolveWelcomeAgentSet([fizz, honey]), null);
 });

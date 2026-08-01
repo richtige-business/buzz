@@ -3,6 +3,7 @@ import { useLocation } from "@tanstack/react-router";
 import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { cn } from "@/shared/lib/cn";
 import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
+import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
 import { ConversationModeToggle } from "@/features/workspace/ui/ConversationModeToggle";
 import { WorkspaceAgentBar } from "@/features/workspace/ui/WorkspaceAgentBar";
 import { WorkspaceAppBar } from "@/features/workspace/ui/WorkspaceAppBar";
@@ -26,6 +27,7 @@ export function WorkspaceSurfaceBars({
   const shell = useOptionalWorkspaceShell();
   const location = useLocation();
   const { goAgents, goHome } = useAppNavigation();
+  const { agents } = useWorkspaceAgents();
 
   if (!shell) {
     return null;
@@ -48,6 +50,7 @@ export function WorkspaceSurfaceBars({
         <div className="pointer-events-auto flex items-center gap-3">
           <WorkspaceAgentBar
             activeAgentId={shell.activeAgentId}
+            agents={agents}
             onAddAgent={() => void goAgents()}
             onSelectAgent={(agentId) => {
               shell.setActiveAgentId(agentId);

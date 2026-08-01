@@ -211,7 +211,7 @@ test("@ trigger prioritizes channel members before runnable personas and other m
   await expect(dropdown).toBeVisible();
   await expect(dropdown.getByText("alice")).toHaveCount(0);
   await expect(dropdown.getByText("bob")).toBeVisible();
-  await expect(dropdown.getByText("Fizz")).toBeVisible();
+  await expect(dropdown.getByText("Conductor")).toBeVisible();
   await expect(dropdown.getByText("charlie")).toBeVisible();
   await expect(dropdown.getByText("outsider")).toHaveCount(0);
   const charlieRow = dropdown.locator("button", { hasText: "charlie" });
@@ -225,7 +225,9 @@ test("@ trigger prioritizes channel members before runnable personas and other m
 
   const suggestions = dropdown.locator("button");
   const suggestionText = await suggestions.allInnerTexts();
-  const fizzIndex = suggestionText.findIndex((text) => text.includes("Fizz"));
+  const conductorIndex = suggestionText.findIndex((text) =>
+    text.includes("Conductor"),
+  );
   const bobIndex = suggestionText.findIndex((text) => text.includes("bob"));
   const charlieIndex = suggestionText.findIndex((text) =>
     text.includes("charlie"),
@@ -233,12 +235,12 @@ test("@ trigger prioritizes channel members before runnable personas and other m
   const outsiderIndex = suggestionText.findIndex((text) =>
     text.includes("outsider"),
   );
-  expect(fizzIndex).toBeGreaterThanOrEqual(0);
+  expect(conductorIndex).toBeGreaterThanOrEqual(0);
   expect(bobIndex).toBeGreaterThanOrEqual(0);
   expect(charlieIndex).toBeGreaterThanOrEqual(0);
   expect(outsiderIndex).toEqual(-1);
-  expect(bobIndex).toBeLessThan(fizzIndex);
-  expect(fizzIndex).toBeLessThan(charlieIndex);
+  expect(bobIndex).toBeLessThan(conductorIndex);
+  expect(conductorIndex).toBeLessThan(charlieIndex);
 });
 
 test("thread autocomplete keeps multiple long names readable in a narrow panel", async ({
@@ -338,11 +340,11 @@ test("blocks non-participant persona mentions in DM threads", async ({
 
   const threadPanel = page.getByTestId("message-thread-panel");
   const input = threadPanel.getByTestId("message-input");
-  await input.fill("Ask @fi");
+  await input.fill("Ask @co");
   await expect(
     threadPanel
       .getByTestId("mention-autocomplete")
-      .locator("button", { hasText: "Fizz" }),
+      .locator("button", { hasText: "Conductor" }),
   ).toBeVisible();
   await input.press("Enter");
   await page.keyboard.type(" in this thread");
@@ -362,7 +364,7 @@ test("blocks non-participant persona mentions in DM threads", async ({
   expect(commandCount(commands, "add_channel_members")).toBe(
     commandCount(baselineCommands, "add_channel_members"),
   );
-  await expect(input).toContainText("Fizz");
+  await expect(input).toContainText("Conductor");
   await expect(page.getByTestId("chat-title")).toHaveText("bob-tyler");
 });
 
@@ -581,22 +583,22 @@ test("selecting a persona mention creates a channel agent before sending", async
   await expect(page.getByTestId("chat-title")).toHaveText("general");
 
   const input = page.getByTestId("message-input");
-  await input.fill("Ask @fi");
+  await input.fill("Ask @co");
 
   const dropdown = autocomplete(page);
-  const fizzRow = dropdown.locator("button", { hasText: "Fizz" });
-  await expect(fizzRow).toBeVisible();
-  await expect(fizzRow.getByTestId("mention-agent-icon")).toBeVisible();
-  await expect(fizzRow.getByText("agent")).toBeVisible();
-  await expect(fizzRow.getByText("not in channel")).toBeVisible();
+  const conductorRow = dropdown.locator("button", { hasText: "Conductor" });
+  await expect(conductorRow).toBeVisible();
+  await expect(conductorRow.getByTestId("mention-agent-icon")).toBeVisible();
+  await expect(conductorRow.getByText("agent")).toBeVisible();
+  await expect(conductorRow.getByText("not in channel")).toBeVisible();
   await input.press("Enter");
   await page.keyboard.type(" for a hand");
 
   const composerChip = input.locator(".agent-mention-highlight", {
-    hasText: "Fizz",
+    hasText: "Conductor",
   });
   await expect(composerChip).toBeVisible();
-  await expect(composerChip).toHaveText("Fizz");
+  await expect(composerChip).toHaveText("Conductor");
 
   const baselineCommands = await readCommandLog(page);
   const baselineCreateCount = commandCount(
@@ -646,9 +648,11 @@ test("selecting a persona mention creates a channel agent before sending", async
   const mentionChip = page
     .getByTestId("message-row")
     .last()
-    .locator("[data-mention].agent-mention-highlight", { hasText: "Fizz" });
+    .locator("[data-mention].agent-mention-highlight", {
+      hasText: "Conductor",
+    });
   await expect(mentionChip).toBeVisible();
-  await expect(mentionChip).toHaveText("Fizz");
+  await expect(mentionChip).toHaveText("Conductor");
 });
 
 test("selecting a persona mention reuses an existing persona agent", async ({
@@ -659,7 +663,7 @@ test("selecting a persona mention reuses an existing persona agent", async ({
     managedAgents: [
       {
         pubkey: REUSABLE_PERSONA_AGENT_PUBKEY,
-        name: "Fizz",
+        name: "Conductor",
         personaId: "builtin:fizz",
         status: "stopped",
       },
@@ -670,11 +674,11 @@ test("selecting a persona mention reuses an existing persona agent", async ({
   await expect(page.getByTestId("chat-title")).toHaveText("general");
 
   const input = page.getByTestId("message-input");
-  await input.fill("Ask @fi");
+  await input.fill("Ask @co");
 
   const dropdown = autocomplete(page);
-  const fizzRow = dropdown.locator("button", { hasText: "Fizz" });
-  await expect(fizzRow).toBeVisible();
+  const conductorRow = dropdown.locator("button", { hasText: "Conductor" });
+  await expect(conductorRow).toBeVisible();
   await input.press("Enter");
   await page.keyboard.type(" for a hand");
 
@@ -712,9 +716,11 @@ test("selecting a persona mention reuses an existing persona agent", async ({
   const mentionChip = page
     .getByTestId("message-row")
     .last()
-    .locator("[data-mention].agent-mention-highlight", { hasText: "Fizz" });
+    .locator("[data-mention].agent-mention-highlight", {
+      hasText: "Conductor",
+    });
   await expect(mentionChip).toBeVisible();
-  await expect(mentionChip).toHaveText("Fizz");
+  await expect(mentionChip).toHaveText("Conductor");
 });
 
 test("managed relay-profile agents with member roles use the agent composer style", async ({

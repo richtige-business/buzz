@@ -3,7 +3,8 @@ import { FileText, PenLine, Search } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
-import { findWorkspaceAgent } from "@/features/workspace/model/workspaceAgents";
+import { CONDUCTOR_TONE } from "@/features/workspace/model/agentTone";
+import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
 import type {
   ChatToolCall,
   WorkspaceChat,
@@ -58,8 +59,9 @@ export function AgentTerminalChat({
   onClose?: () => void;
 }) {
   const shell = useOptionalWorkspaceShell();
-  const agent = findWorkspaceAgent(chat.agentId);
-  const tone = agent?.tone ?? "#9270b7";
+  const { agents } = useWorkspaceAgents();
+  const agent = agents.find((entry) => entry.id === chat.agentId);
+  const tone = agent?.tone ?? CONDUCTOR_TONE;
   const isCanvas = shell?.conversationMode === "canvas";
   const isOverlay = variant === "overlay";
 

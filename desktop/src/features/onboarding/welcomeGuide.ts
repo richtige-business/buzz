@@ -11,16 +11,27 @@ import {
   updateManagedAgent,
 } from "@/shared/api/tauri";
 import { getGlobalAgentConfig } from "@/shared/api/tauriGlobalAgentConfig";
-import { listPersonas, setPersonaActive } from "@/shared/api/tauriPersonas";
+import {
+  listPersonas,
+  setPersonaActive,
+  updatePersona,
+} from "@/shared/api/tauriPersonas";
 import type {
   AcpRuntime,
   AgentPersona,
   CreateManagedAgentInput,
   ManagedAgent,
+  UpdateManagedAgentInput,
 } from "@/shared/api/types";
 import { normalizePubkey } from "@/shared/lib/pubkey";
+import {
+  reconcileStarter,
+  starterPersonaUpdateInput,
+  SUPERSEDED_STARTER_NAMES,
+  SUPERSEDED_STARTER_PROMPTS,
+} from "./welcomeStarterReconcile.ts";
 
-export const WELCOME_GUIDE_AGENT_NAME = "Fizz";
+export const WELCOME_GUIDE_AGENT_NAME = "Conductor";
 export const WELCOME_GUIDE_PERSONA_ID = "builtin:fizz";
 export const WELCOME_TEAM_ID = "builtin-team:welcome";
 export const WELCOME_GUIDE_INTRO_MARKER = "buzz-welcome-intro.v1";
@@ -28,7 +39,7 @@ const LEGACY_WELCOME_GUIDE_AGENT_NAME = "Kit";
 export const LEGACY_WELCOME_GUIDE_SYSTEM_PROMPT =
   "You are Kit, Sprout's friendly welcome guide. Help new users understand the community, channels, messages, and agents. Keep introductions concise, practical, and warm.";
 export const WELCOME_GUIDE_INTRO_MESSAGE =
-  "Hi, I'm Fizz. Welcome to Buzz.\n\nI can help you get oriented, answer questions, and make the first few steps feel less mysterious.\n\nFeel free to ask me what else you can do in Buzz, or just talk through what you want to build.";
+  "Hi, I'm Conductor. Welcome to Buzz.\n\nI can help you get oriented, answer questions, and make the first few steps feel less mysterious.\n\nFeel free to ask me what else you can do in Buzz, or just talk through what you want to build.";
 
 export type WelcomeTeamRole = "lead" | "teammate";
 
@@ -36,14 +47,62 @@ export type WelcomeTeamStarterDefinition = Readonly<{
   name: string;
   personaId: string;
   role: WelcomeTeamRole;
+  systemPrompt: string;
 }>;
 
-/** Stable identities used to provision the Rust-seeded Welcome Team. */
+/**
+ * Stable identities used to provision the Rust-seeded Welcome Team.
+ *
+ * The persona IDs are NIP-33 coordinates (`30175:<owner>:<id>`) and never
+ * change. Names and prompts do — this array is their single definition, read
+ * by provisioning, reconciliation and the workspace roster alike.
+ *
+ * The two teammates sit on the IDs whose original personalities match their
+ * new role: `builtin:bumble` was always the curious researcher and
+ * `builtin:honey` the one who made things, so a returning user finds each
+ * role where they left it.
+ *
+ * The roles are the three affordances Home's prompt tiles already offer.
+ * Prompts describe the role and the team only: these agents have no knowledge
+ * retrieval this cycle, and a prompt that claims otherwise produces exactly
+ * the hollow behaviour this change exists to remove.
+ */
 export const WELCOME_TEAM_STARTERS = [
-  { name: "Fizz", personaId: "builtin:fizz", role: "lead" },
-  { name: "Honey", personaId: "builtin:honey", role: "teammate" },
-  { name: "Bumble", personaId: "builtin:bumble", role: "teammate" },
+  {
+    name: "Conductor",
+    personaId: "builtin:fizz",
+    role: "lead",
+    systemPrompt:
+      "You are Conductor, the lead agent of this workspace and its primary voice. " +
+      "You work alongside Research, who searches and synthesises sources, and Builder, " +
+      "who works in repositories and files. Answer directly when you can. When a request " +
+      "clearly belongs to one of them, say which one and why before handing it over. " +
+      "Keep replies concise and concrete, and never claim work you have not done.",
+  },
+  {
+    name: "Research",
+    personaId: "builtin:bumble",
+    role: "teammate",
+    systemPrompt:
+      "You are Research. You find, compare and synthesise sources for this workspace. " +
+      "Report what you actually found, cite where each claim came from, and state plainly " +
+      "when the evidence is thin or absent rather than filling the gap. Prefer a short " +
+      "answer with sources over a long one without.",
+  },
+  {
+    name: "Builder",
+    personaId: "builtin:honey",
+    role: "teammate",
+    systemPrompt:
+      "You are Builder. You work in repositories and files: writing code, running commands " +
+      "and producing artefacts. Read before you edit, make the smallest change that does the " +
+      "job, and match the surrounding style. Run the tests and report the real result — " +
+      "if something fails, say so with the output rather than describing it as done.",
+  },
 ] as const satisfies readonly WelcomeTeamStarterDefinition[];
+
+/** The lead. Its orb is the conductor's, and the other two respond only to it. */
+export const CONDUCTOR_PERSONA_ID = WELCOME_TEAM_STARTERS[0].personaId;
 
 export type WelcomeTeamAgents = [ManagedAgent, ManagedAgent, ManagedAgent];
 
@@ -285,10 +344,37 @@ async function provisionWelcomeTeam(
 
   const agents: ManagedAgent[] = [];
   for (const starter of WELCOME_TEAM_STARTERS) {
-    const persona = personasById.get(starter.personaId);
+    let persona = personasById.get(starter.personaId);
     if (!persona) {
       throw new Error(`${starter.name} agent not found.`);
     }
+    const existing = pickWelcomeTeamStarterAgentForRelay(
+      existingAgents,
+      starter,
+      relayUrl,
+    );
+
+    const { personaUpdate, instanceUpdate } = reconcileStarter(
+      persona,
+      existing
+        ? { name: existing.name, systemPrompt: existing.systemPrompt }
+        : null,
+      starter,
+      SUPERSEDED_STARTER_NAMES,
+      [...SUPERSEDED_STARTER_PROMPTS, LEGACY_WELCOME_GUIDE_SYSTEM_PROMPT],
+    );
+
+    // The persona is authoritative and the managed instance below is only a
+    // copy of it. Converge the persona first: writing only the instance would
+    // leave the relay-published persona under its old identity, and the next
+    // agent created from it would be born with that stale name and prompt.
+    if (personaUpdate) {
+      persona = await updatePersona(
+        starterPersonaUpdateInput(persona, personaUpdate),
+      );
+      personasById.set(persona.id, persona);
+    }
+
     const desired = await buildWelcomeStarterCreateInput(
       starter,
       persona,
@@ -296,16 +382,19 @@ async function provisionWelcomeTeam(
       globalConfig.preferred_runtime,
       relayUrl,
     );
-    const existing = pickWelcomeTeamStarterAgentForRelay(
-      existingAgents,
-      starter,
-      relayUrl,
-    );
     if (existing) {
       const runtimeUpdate = welcomeStarterRuntimeUpdate(existing, desired);
+      const mergedUpdate: UpdateManagedAgentInput | null =
+        runtimeUpdate || instanceUpdate
+          ? {
+              pubkey: existing.pubkey,
+              ...runtimeUpdate,
+              ...instanceUpdate,
+            }
+          : null;
       agents.push(
-        runtimeUpdate
-          ? (await updateManagedAgent(runtimeUpdate)).agent
+        mergedUpdate
+          ? (await updateManagedAgent(mergedUpdate)).agent
           : existing,
       );
       continue;
@@ -314,11 +403,11 @@ async function provisionWelcomeTeam(
     const created = await createManagedAgent(desired);
     agents.push(created.agent);
   }
-  const [lead, honey, bumble] = agents;
-  if (!lead || !honey || !bumble) {
+  const [lead, research, builder] = agents;
+  if (!lead || !research || !builder) {
     throw new Error("Welcome Team provisioning did not return every starter.");
   }
-  const welcomeAgents: WelcomeTeamAgents = [lead, honey, bumble];
+  const welcomeAgents: WelcomeTeamAgents = [lead, research, builder];
   const leadPubkey = lead.pubkey;
   for (const index of [1, 2] as const) {
     const teammate = welcomeAgents[index];

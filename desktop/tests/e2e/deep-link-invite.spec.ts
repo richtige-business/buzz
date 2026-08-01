@@ -301,12 +301,19 @@ test("Welcome failure retries once before allowing starter channel setup to be s
   );
   await page.goto("/");
 
-  for (const name of ["fizz", "honey", "bumble"]) {
+  // The test id follows the display name; the artwork is still keyed on the
+  // unchanged persona id, so the two no longer share a slug.
+  const starterCharacters = [
+    ["conductor", "fizz"],
+    ["research", "honey"],
+    ["builder", "bumble"],
+  ] as const;
+  for (const [name, artwork] of starterCharacters) {
     const character = page.getByTestId(`starter-persona-${name}`);
     await expect(character).toBeVisible();
     await expect(character).toHaveAttribute(
       "src",
-      `/onboarding/starter-team/${name}.png`,
+      `/onboarding/starter-team/${artwork}.png`,
     );
   }
 

@@ -2,10 +2,7 @@ import { Plus } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
-import {
-  WORKSPACE_AGENTS,
-  type WorkspaceAgent,
-} from "@/features/workspace/model/workspaceAgents";
+import type { WorkspaceAgent } from "@/features/workspace/model/workspaceAgentRoster";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 /**
@@ -23,14 +20,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 type WorkspaceAgentBarProps = {
   activeAgentId: string;
-  agents?: readonly WorkspaceAgent[];
+  agents: readonly WorkspaceAgent[];
   onAddAgent: () => void;
   onSelectAgent: (agentId: string) => void;
 };
 
 export function WorkspaceAgentBar({
   activeAgentId,
-  agents = WORKSPACE_AGENTS,
+  agents,
   onAddAgent,
   onSelectAgent,
 }: WorkspaceAgentBarProps) {
@@ -57,14 +54,15 @@ export function WorkspaceAgentBar({
       </Tooltip>
 
       {conductor ? (
-        <AgentOrbButton
-          agent={conductor}
-          isActive={conductor.id === activeAgentId}
-          onSelect={onSelectAgent}
-        />
+        <>
+          <AgentOrbButton
+            agent={conductor}
+            isActive={conductor.id === activeAgentId}
+            onSelect={onSelectAgent}
+          />
+          <span aria-hidden className="h-[21px] w-px shrink-0 bg-border/70" />
+        </>
       ) : null}
-
-      <span aria-hidden className="h-[21px] w-px shrink-0 bg-border/70" />
 
       {specialists.map((agent) => (
         <AgentOrbButton
@@ -94,6 +92,7 @@ function AgentOrbButton({ agent, isActive, onSelect }: AgentOrbButtonProps) {
           className={cn(
             "relative h-[30px] w-[30px] shrink-0 rounded-full p-[2px] transition-shadow",
             isActive && "bg-sidebar-accent shadow-[0_0_0_1px_hsl(var(--ring))]",
+            !agent.online && "opacity-40",
           )}
           data-agent-id={agent.id}
           data-testid="workspace-agent"
