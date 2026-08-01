@@ -29,7 +29,7 @@ export function WorkspaceAppPanel({
 
   return (
     <aside
-      className="flex min-h-0 min-w-0 flex-[1.35] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+      className="flex min-h-0 min-w-0 flex-[1.35] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl"
       data-testid="workspace-app-panel"
     >
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/60 px-2.5">

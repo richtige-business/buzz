@@ -28,6 +28,9 @@ import {
   KIND_STREAM_MESSAGE_DIFF,
 } from "@/shared/constants/kinds";
 import { getConfigNudgeAuthorPubkey } from "@/features/messages/ui/configNudgeAuthPubkey";
+import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
+import { AgentTurnActivity } from "@/features/workspace/ui/conversation/AgentTurnActivity";
+import { useIdentityQuery } from "@/shared/api/hooks";
 import { cn } from "@/shared/lib/cn";
 import { normalizePubkey } from "@/shared/lib/pubkey";
 import { UserAvatar } from "@/shared/ui/UserAvatar";
@@ -188,6 +191,21 @@ export const MessageRow = React.memo(
     // O(1) checks — no per-row rescan of `profiles` (that duplicated parent
     // work in every mounted row and re-ran on each profile-lookup change).
     const knownAgentPubkeys = useKnownAgentPubkeys();
+
+    // Terminal frame (Deins workspace only): your own message is a bubble on
+    // the right, everyone else stays unboxed on the left. Humans and agents are
+    // deliberately framed alike — an agent is recognised by what its message
+    // contains (tool calls, file paths, diffs), not by a different shape.
+    const workspaceShell = useOptionalWorkspaceShell();
+    const identityQuery = useIdentityQuery();
+    const isTerminalFrame = Boolean(workspaceShell);
+    const ownPubkey = identityQuery.data?.pubkey;
+    const isOwnMessage =
+      isTerminalFrame &&
+      Boolean(message.pubkey) &&
+      Boolean(ownPubkey) &&
+      normalizePubkey(message.pubkey ?? "") === normalizePubkey(ownPubkey ?? "");
+
     const isKnownAgentPubkey = React.useCallback(
       (pubkey: string) => {
         const normalized = normalizePubkey(pubkey);
@@ -783,25 +801,43 @@ export const MessageRow = React.memo(
             highlighted
               ? "-mx-4 rounded-none px-6 before:absolute before:-inset-y-1.5 before:inset-x-0 before:animate-[route-target-highlight-fade_2s_ease-out_forwards] before:bg-primary/10 before:content-[''] motion-reduce:before:animate-none sm:-mx-6 sm:px-8"
               : "",
+            // The bubble carries its own surface; a second hover fill behind it
+            // would only muddy the edge.
+            isOwnMessage &&
+              "justify-end hover:bg-transparent focus-within:bg-transparent",
           )}
           data-message-id={message.id}
           data-testid="message-row"
           onAnimationEnd={handleEntranceAnimationEnd}
         >
-          {isThreadReplyLayout ? (
-            <>
-              {avatarGutterNode}
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                {headerNode}
-                <div className={bodyContainerClass}>{messageBodyNode}</div>
-              </div>
-            </>
+          {isOwnMessage ? (
+            // Your own turn: bubbled and right-aligned, without avatar or
+            // author line — in your own message both only repeat you.
+            <div
+              className="ml-auto flex min-w-0 max-w-[78%] flex-col gap-0.5 rounded-2xl bg-muted px-4 py-3"
+              data-testid="message-own-bubble"
+            >
+              {messageBodyNode}
+            </div>
           ) : (
             <>
               {avatarGutterNode}
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 {headerNode}
                 <div className={bodyContainerClass}>{messageBodyNode}</div>
+                {/* The agent's work, under the answer it produced — this is
+                    what tells an agent apart from a person, since the frame
+                    deliberately does not. */}
+                {isTerminalFrame && message.isAgent && message.pubkey ? (
+                  <AgentTurnActivity
+                    agentAvatarUrl={message.avatarUrl}
+                    agentName={message.author}
+                    agentPubkey={message.pubkey}
+                    channelId={channelId}
+                    messageCreatedAt={message.createdAt}
+                    profiles={profiles}
+                  />
+                ) : null}
               </div>
             </>
           )}

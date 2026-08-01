@@ -51,7 +51,7 @@ test("mock Cortex writes are readable and notify the live watcher", async ({
     if (!invoke || !internals) throw new Error("mock bridge is unavailable");
 
     const path = "/Users/e2e/Cortex";
-    const relPath = "Cortex/projects-brain/release-plan.md";
+    const relPath = "Cortex/projects-brain/release-brain/release-plan.md";
     const imported = (await invoke("import_cortex", { path })) as {
       fileCount: number;
     };

@@ -57,7 +57,10 @@ export function WorkspacePageShell({
       <div className="mx-auto w-full max-w-6xl px-8 pb-14 pt-6">
         <div className="mb-7 flex items-end justify-between gap-4">
           <div>
-            <h2 className="mb-1 text-xl font-medium tracking-tight text-foreground">
+            {/* `text-xl font-semibold tracking-tight` is the page title Buzz's
+                own screens use; the workspace pages sit in the same shell and
+                must not introduce a second title style. */}
+            <h2 className="mb-1 text-xl font-semibold tracking-tight text-foreground">
               {title}
             </h2>
             <p className="text-xs text-muted-foreground">{description}</p>

@@ -44,7 +44,7 @@ export function WorkspaceComposer({
 
   return (
     <div className={cn("mx-auto w-full max-w-2xl", className)}>
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-lg">
+      <div className="overflow-hidden rounded-2xl border border-border bg-background shadow-lg">
         <textarea
           className="block h-12 w-full resize-none bg-transparent px-4 pt-3.5 text-xs text-foreground outline-hidden placeholder:text-muted-foreground"
           data-testid={testId}

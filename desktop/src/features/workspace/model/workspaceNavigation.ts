@@ -23,6 +23,12 @@ export type WorkspaceNavItem = {
   icon: LucideIcon;
   to: string;
   testId: string;
+  /**
+   * Buzz preview flag this destination belongs to. The entry is hidden while
+   * the flag is off, so it never points at a page that only tells the user the
+   * feature is disabled.
+   */
+  feature?: string;
 };
 
 export const WORKSPACE_RESOURCE_NAV: readonly WorkspaceNavItem[] = [
@@ -39,6 +45,7 @@ export const WORKSPACE_RESOURCE_NAV: readonly WorkspaceNavItem[] = [
     icon: FolderKanban,
     to: "/projects",
     testId: "open-projects-view",
+    feature: "projects",
   },
   {
     // Points at Buzz's real Workflows feature (kind 30620) rather than a
@@ -49,6 +56,7 @@ export const WORKSPACE_RESOURCE_NAV: readonly WorkspaceNavItem[] = [
     icon: Zap,
     to: "/workflows",
     testId: "open-workflows-view",
+    feature: "workflows",
   },
   {
     label: "Plugins",

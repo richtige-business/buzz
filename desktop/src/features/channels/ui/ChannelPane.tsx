@@ -738,7 +738,13 @@ export const ChannelPane = React.memo(function ChannelPane({
                     expiresAtMs={timeoutState.expiresAtMs}
                   />
                 ) : isActiveWelcomeChannel ? (
-                  <div className="relative">
+                  // Absolute, not in flow: `composerWrapperRef`'s measured
+                  // block size drives the timeline's bottom padding
+                  // (useComposerHeightPadding). A normal-flow banner grows
+                  // that box and eats into the message list every time it
+                  // mounts. `bottom-full` keeps it pinned to the dock's top
+                  // edge — visually identical, just no longer counted.
+                  <div className="absolute inset-x-0 bottom-full">
                     {welcomeKickoffStage}
                     <WelcomeComposerBanner
                       settingUp={welcomeKickoffSettingUp}

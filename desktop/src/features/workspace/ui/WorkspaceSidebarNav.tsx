@@ -1,7 +1,7 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { MoreHorizontal, Plus } from "lucide-react";
 
-import { cn } from "@/shared/lib/cn";
+import { useFeatureSnapshot } from "@/shared/features";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,6 +9,8 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
 import {
+  SidebarGroup,
+  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
@@ -33,56 +35,106 @@ import {
 export function WorkspaceSidebarNav() {
   const location = useLocation();
   const navigate = useNavigate();
+  const features = useFeatureSnapshot();
 
-  const items = [WORKSPACE_DASHBOARD_NAV, ...WORKSPACE_RESOURCE_NAV];
+  // Destinations behind a Buzz preview flag disappear while it is off, rather
+  // than linking to a page that only reports the feature is disabled.
+  const items = [WORKSPACE_DASHBOARD_NAV, ...WORKSPACE_RESOURCE_NAV].filter(
+    (item) => !item.feature || features[item.feature],
+  );
 
   return (
-    <SidebarMenu className="pb-1" data-testid="sidebar-primary-menu">
-      {items.map((item) => (
-        <SidebarMenuItem key={item.to}>
-          <SidebarMenuButton
-            data-testid={item.testId}
-            isActive={location.pathname === item.to}
-            onClick={() => void navigate({ to: item.to })}
-            tooltip={item.label}
-            type="button"
-          >
-            <item.icon className="size-4" />
-            <SidebarMenuLabel>{item.label}</SidebarMenuLabel>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      ))}
-      <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <SidebarMenuButton data-testid="workspace-nav-more" type="button">
-              <MoreHorizontal className="size-4" />
-              <SidebarMenuLabel>More</SidebarMenuLabel>
+    // Wrapped in Buzz's own `SidebarGroup` rather than sitting bare in the
+    // scroll body: the group's 8px inset is what puts these rows on exactly the
+    // same left and right edge as the Channels and Direct-messages rows below.
+    // Without it the workspace destinations ran 8px wider on both sides and
+    // read as a different, larger list pinned to the sidebar edge.
+    <SidebarGroup className="py-1">
+      <SidebarMenu data-testid="sidebar-primary-menu">
+        {items.map((item) => (
+          <SidebarMenuItem key={item.to}>
+            <SidebarMenuButton
+              data-testid={item.testId}
+              isActive={location.pathname === item.to}
+              onClick={() => void navigate({ to: item.to })}
+              tooltip={item.label}
+              type="button"
+            >
+              <item.icon className="size-4" />
+              <SidebarMenuLabel>{item.label}</SidebarMenuLabel>
             </SidebarMenuButton>
-          </DropdownMenuTrigger>
-          {/* Keeps Buzz destinations reachable that the workspace sidebar no
+          </SidebarMenuItem>
+        ))}
+        <SidebarMenuItem>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <SidebarMenuButton data-testid="workspace-nav-more" type="button">
+                <MoreHorizontal className="size-4" />
+                <SidebarMenuLabel>More</SidebarMenuLabel>
+              </SidebarMenuButton>
+            </DropdownMenuTrigger>
+            {/* Keeps Buzz destinations reachable that the workspace sidebar no
               longer lists directly, so nothing becomes orphaned. */}
-          <DropdownMenuContent align="start" side="right">
-            <DropdownMenuItem
-              data-testid="open-pulse-view"
-              onSelect={() => void navigate({ to: "/pulse" })}
-            >
-              Pulse
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => void navigate({ to: "/reminders" })}
-            >
-              Reminders
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => void navigate({ to: "/settings" })}
-            >
-              Settings
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </SidebarMenuItem>
-    </SidebarMenu>
+            <DropdownMenuContent align="start" side="right">
+              {features.pulse ? (
+                <DropdownMenuItem
+                  data-testid="open-pulse-view"
+                  onSelect={() => void navigate({ to: "/pulse" })}
+                >
+                  Pulse
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                onSelect={() => void navigate({ to: "/reminders" })}
+              >
+                Reminders
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => void navigate({ to: "/settings" })}
+              >
+                Settings
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+}
+
+/**
+ * A section heading in the workspace half of the sidebar.
+ *
+ * Deliberately Buzz's own `SidebarGroupLabel` rather than a bespoke caption:
+ * the workspace sections sit directly above Channels and Direct messages, and
+ * a small-caps, bold, letter-spaced heading beside Buzz's plain sentence-case
+ * one made the two halves read as different products. The add control is
+ * positioned over the label exactly as `SidebarSection` does with its own.
+ */
+function WorkspaceSectionLabel({
+  actionLabel,
+  actionTestId,
+  onAction,
+  title,
+}: {
+  actionLabel: string;
+  actionTestId: string;
+  onAction: () => void;
+  title: string;
+}) {
+  return (
+    <div className="relative">
+      <SidebarGroupLabel>{title}</SidebarGroupLabel>
+      <button
+        aria-label={actionLabel}
+        className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-md text-sidebar-foreground/60 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+        data-testid={actionTestId}
+        onClick={onAction}
+        type="button"
+      >
+        <Plus className="size-3.5" />
+      </button>
+    </div>
   );
 }
 
@@ -96,21 +148,13 @@ export function WorkspaceRecentChats({ onNewChat }: { onNewChat: () => void }) {
   const navigate = useNavigate();
 
   return (
-    <div className="mt-2" data-testid="workspace-recent-chats">
-      <div className="flex h-8 items-center justify-between px-2">
-        <span className="text-2xs font-bold uppercase tracking-wider text-sidebar-foreground/50">
-          Recent chats
-        </span>
-        <button
-          aria-label="New chat"
-          className="grid size-5 place-items-center rounded-md text-sidebar-foreground/60 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-          data-testid="workspace-new-chat"
-          onClick={onNewChat}
-          type="button"
-        >
-          <Plus className="size-3.5" />
-        </button>
-      </div>
+    <SidebarGroup className="py-0" data-testid="workspace-recent-chats">
+      <WorkspaceSectionLabel
+        actionLabel="New chat"
+        actionTestId="workspace-new-chat"
+        onAction={onNewChat}
+        title="Recent chats"
+      />
       <SidebarMenu>
         {RECENT_CHATS.map((chat) => (
           <SidebarMenuItem key={chat.id}>
@@ -135,7 +179,7 @@ export function WorkspaceRecentChats({ onNewChat }: { onNewChat: () => void }) {
           </SidebarMenuItem>
         ))}
       </SidebarMenu>
-    </div>
+    </SidebarGroup>
   );
 }
 
@@ -149,21 +193,13 @@ export function WorkspaceCouncilsSection({
   onOpenCouncil: () => void;
 }) {
   return (
-    <div className={cn("mt-1")} data-testid="workspace-councils-section">
-      <div className="flex h-8 items-center justify-between px-2">
-        <span className="text-2xs font-bold uppercase tracking-wider text-sidebar-foreground/50">
-          Councils
-        </span>
-        <button
-          aria-label="New council"
-          className="grid size-5 place-items-center rounded-md text-sidebar-foreground/60 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-          data-testid="workspace-new-council"
-          onClick={onOpenCouncil}
-          type="button"
-        >
-          <Plus className="size-3.5" />
-        </button>
-      </div>
+    <SidebarGroup className="py-0" data-testid="workspace-councils-section">
+      <WorkspaceSectionLabel
+        actionLabel="New council"
+        actionTestId="workspace-new-council"
+        onAction={onOpenCouncil}
+        title="Councils"
+      />
       <SidebarMenu>
         {COUNCIL_ENTRIES.map((council) => (
           <SidebarMenuItem key={council.id}>
@@ -191,6 +227,6 @@ export function WorkspaceCouncilsSection({
           </SidebarMenuItem>
         ))}
       </SidebarMenu>
-    </div>
+    </SidebarGroup>
   );
 }

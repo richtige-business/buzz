@@ -1,15 +1,6 @@
-import type * as React from "react";
-import {
-  FileText,
-  Globe,
-  PenLine,
-  Search,
-  Settings2,
-  Terminal as TerminalIcon,
-  X,
-} from "lucide-react";
+import type { ReactNode } from "react";
+import { FileText, PenLine, Search } from "lucide-react";
 
-import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { cn } from "@/shared/lib/cn";
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
 import { findWorkspaceAgent } from "@/features/workspace/model/workspaceAgents";
@@ -26,6 +17,7 @@ import { WorkspaceOrbSlot } from "@/features/workspace/ui/dashboard/WorkspaceHer
 import { WorkspaceAppPanel } from "@/features/workspace/ui/WorkspaceAppPanel";
 import { WorkspaceCanvasBody } from "@/features/workspace/ui/WorkspaceCanvas";
 import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
+import { WorkspaceWindowActions } from "@/features/workspace/ui/conversation/WorkspaceWindowActions";
 
 /**
  * The personal agent conversation, built from the terminal node-view design
@@ -42,19 +34,21 @@ import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBa
  * Colour comes from Buzz tokens rather than the prototype's fixed palette, so
  * the surface reads as Nocturne in the dark theme and Daylight in the light one.
  */
-/** The surfaces the window opens beside the conversation. */
-const WINDOW_APPS = [
-  { id: "browser", label: "Browser", icon: Globe },
-  { id: "studio", label: "Studio", icon: PenLine },
-  { id: "terminal", label: "Terminal", icon: TerminalIcon },
-] as const;
-
 export function AgentTerminalChat({
   chat,
+  composer,
   variant = "page",
   onClose,
 }: {
   chat: WorkspaceChat;
+  /**
+   * The input to mount below the window instead of this component's own. The
+   * dashboard owns its composer across the whole conversation, but the composer
+   * still has to live *inside* the chat column so it shifts left with it when a
+   * connected app opens — hence handing the node down rather than placing it
+   * around this component. `page` conversations pass nothing and get their own.
+   */
+  composer?: ReactNode;
   /**
    * `page` fills the surface and carries its own bars — a conversation opened
    * from Recent chats. `overlay` pops over the workspace: narrower, full
@@ -64,7 +58,6 @@ export function AgentTerminalChat({
   onClose?: () => void;
 }) {
   const shell = useOptionalWorkspaceShell();
-  const { goSettings } = useAppNavigation();
   const agent = findWorkspaceAgent(chat.agentId);
   const tone = agent?.tone ?? "#9270b7";
   const isCanvas = shell?.conversationMode === "canvas";
@@ -106,7 +99,7 @@ export function AgentTerminalChat({
             )}
           >
             {/* The window. */}
-            <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+            <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
               {/* The agent's identity lives in the window header itself, so the
                   window can use the full height of the surface. */}
               {/* No traffic lights: the window cannot be closed, so controls
@@ -125,34 +118,8 @@ export function AgentTerminalChat({
                 <h2 className="truncate text-lg font-semibold text-foreground">
                   {agent?.name ?? "Agent"}
                 </h2>
-                <div className="ml-auto flex items-center gap-1.5">
-                  {WINDOW_APPS.map((entry) => (
-                    <WindowAction
-                      icon={entry.icon}
-                      isActive={shell?.activeApp === entry.id}
-                      key={entry.id}
-                      label={entry.label}
-                      onSelect={() =>
-                        shell?.setActiveApp(
-                          shell.activeApp === entry.id ? null : entry.id,
-                        )
-                      }
-                    />
-                  ))}
-                  <WindowAction
-                    icon={Settings2}
-                    isActive={false}
-                    label="Settings"
-                    onSelect={() => void goSettings()}
-                  />
-                  {onClose ? (
-                    <WindowAction
-                      icon={X}
-                      isActive={false}
-                      label="Close"
-                      onSelect={onClose}
-                    />
-                  ) : null}
+                <div className="ml-auto">
+                  <WorkspaceWindowActions onClose={onClose} />
                 </div>
               </header>
 
@@ -202,17 +169,31 @@ export function AgentTerminalChat({
               </div>
             </section>
 
-            {/* Composer — detached below the window, and the same component
-            the dashboard uses, so the project/plugins/agent-team context row
-            comes with it. */}
-            <div className="mt-[22px] shrink-0">
-              <WorkspaceComposer
-                className="max-w-none"
-                placeholder={`Message ${agent?.name ?? "your agent"} …`}
-                testId="terminal-composer"
-                tools={CHAT_COMPOSER_TOOLS}
-              />
-            </div>
+            {/* Composer — detached below the window and INSIDE the chat column,
+                as in the design bundle. Being in the column is what makes it
+                travel: opening a connected app narrows the column to flex .85
+                and the bar moves left with it, while the app panel beside it
+                keeps the full height of the row and so runs on past the bar
+                (the bundle's `panelH = h + 76`). Hung below the whole row
+                instead, it would span both panes and pin the panel short.
+
+                An overlay conversation is driven by the dashboard's own
+                composer, handed down as a node — mounting a second field here
+                would stack two inputs and make typing ambiguous. */}
+            {isOverlay ? (
+              composer ? (
+                <div className="mt-[22px] shrink-0">{composer}</div>
+              ) : null
+            ) : (
+              <div className="mt-[22px] shrink-0">
+                <WorkspaceComposer
+                  className="max-w-none"
+                  placeholder={`Message ${agent?.name ?? "your agent"} …`}
+                  testId="terminal-composer"
+                  tools={CHAT_COMPOSER_TOOLS}
+                />
+              </div>
+            )}
           </div>
 
           {/* The app panel — a sibling card, never an overlay. */}
@@ -225,36 +206,6 @@ export function AgentTerminalChat({
         </div>
       </div>
     </div>
-  );
-}
-
-function WindowAction({
-  icon: Icon,
-  isActive,
-  label,
-  onSelect,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  isActive: boolean;
-  label: string;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      aria-label={label}
-      aria-pressed={isActive}
-      className={cn(
-        "grid size-7 place-items-center rounded-lg border transition-colors",
-        isActive
-          ? "border-primary/40 bg-primary/10 text-primary"
-          : "border-border text-muted-foreground hover:text-foreground",
-      )}
-      data-testid={`terminal-open-${label.toLowerCase()}`}
-      onClick={onSelect}
-      type="button"
-    >
-      <Icon className="size-3.5" />
-    </button>
   );
 }
 

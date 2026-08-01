@@ -46,7 +46,7 @@ const ORBIT = [
  * No Chat/Canvas switch here either.
  */
 export function SpacesDashboard() {
-  const { activeAgentId, startChat } = useWorkspaceShell();
+  const { activeAgentId, pendingChat, sendChatPrompt } = useWorkspaceShell();
 
   const conductor = WORKSPACE_AGENTS.find((agent) => agent.conductor);
   const tone = conductor?.tone ?? "#9270b7";
@@ -60,8 +60,12 @@ export function SpacesDashboard() {
     <WorkspaceDashboardLayout
       composer={
         <WorkspaceComposer
-          onSubmit={startChat}
-          placeholder="Ask across your spaces, start a council, or brief your active agents…"
+          onSubmit={sendChatPrompt}
+          placeholder={
+            pendingChat
+              ? `Message ${conductor?.name ?? "your agents"} …`
+              : "Ask across your spaces, start a council, or brief your active agents…"
+          }
           tools={COMPOSER_TOOLS}
         />
       }

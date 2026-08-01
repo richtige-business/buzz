@@ -23,18 +23,23 @@ type WorkspaceGlobalActionsProps = {
 };
 
 const ACTION_BUTTON_CLASS =
-  "h-[28px] w-[28px] rounded-[6px] text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-[16px]";
+  "h-[26px] w-[26px] rounded-[6px] text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-[15px]";
 
 /**
- * Sidebar placement: spreads the icon row evenly across the sidebar width,
- * mirroring the reference's `.icons` strip.
+ * Sidebar placement: a compact toolbar aligned to the same 8px inset as the
+ * navigation rows below it.
+ *
+ * It used to spread across the full sidebar width, which left ~34px of air
+ * between each icon — at that spacing the row stopped reading as one control
+ * strip and just looked like five unrelated buttons pinned to the sidebar
+ * edges.
  */
 export function WorkspaceSidebarGlobalActions() {
   const navigate = useNavigate();
   const { goAgents, goBrain } = useAppNavigation();
 
   return (
-    <div className="mb-1.5 flex items-center justify-between px-0.5">
+    <div className="mb-1.5 flex items-center px-1.5">
       <WorkspaceGlobalActions
         onOpenAgents={() => void goAgents()}
         onOpenBrain={() => void goBrain()}
@@ -93,7 +98,7 @@ export function WorkspaceGlobalActions({
 
   return (
     <div
-      className="flex w-full items-center justify-between"
+      className="flex items-center gap-0.5"
       data-testid="workspace-global-actions"
     >
       {actions.map(({ icon: Icon, label, onSelect, testId }) => (

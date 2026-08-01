@@ -34,16 +34,22 @@ type WorkspaceShellValue = {
   inboxBadgeCount: number;
   setInboxBadgeCount: (count: number) => void;
   /**
-   * A conversation just started from a dashboard composer. It carries the
-   * prompt that opened it and renders at the design bundle's original window
-   * size rather than filling the surface.
+   * A conversation running above a dashboard composer. It carries every prompt
+   * sent into it so far — the composer that opened it stays mounted and keeps
+   * feeding the same conversation.
    */
   pendingChat: PendingChat | null;
   startChat: (prompt: string) => string;
+  /**
+   * What a dashboard composer submits: appends to the open conversation, or
+   * starts one if none is running. Sending must never replace the conversation
+   * the user is already in.
+   */
+  sendChatPrompt: (prompt: string) => void;
   endChat: () => void;
 };
 
-export type PendingChat = { id: string; prompt: string };
+export type PendingChat = { id: string; prompts: readonly string[] };
 
 const WorkspaceShellContext = React.createContext<WorkspaceShellValue | null>(
   null,
@@ -71,11 +77,28 @@ export function WorkspaceShellProvider({
   // agent replies from a fixture. Wiring this to a real run is the next step.
   const startChat = React.useCallback((prompt: string) => {
     const id = `draft-${crypto.randomUUID()}`;
-    setPendingChat({ id, prompt });
+    setPendingChat({ id, prompts: [prompt] });
     return id;
   }, []);
 
-  const endChat = React.useCallback(() => setPendingChat(null), []);
+  // Appends rather than replacing: the composer stays put while the panel is
+  // open, so a second Enter has to continue the conversation above it. Starting
+  // a fresh one there would throw away what the user is looking at.
+  const sendChatPrompt = React.useCallback((prompt: string) => {
+    setPendingChat((current) =>
+      current
+        ? { ...current, prompts: [...current.prompts, prompt] }
+        : { id: `draft-${crypto.randomUUID()}`, prompts: [prompt] },
+    );
+  }, []);
+
+  // The connected app belongs to the conversation it was opened beside, so it
+  // closes with it. Left standing, it would silently widen the next chat that
+  // opens from the composer.
+  const endChat = React.useCallback(() => {
+    setPendingChat(null);
+    setActiveApp(null);
+  }, []);
 
   // Switching scope re-defaults the resource lens: Spaces shows Spaces-only,
   // Home shows Home-only. The user can still override per page.
@@ -100,6 +123,7 @@ export function WorkspaceShellProvider({
       setInboxBadgeCount,
       pendingChat,
       startChat,
+      sendChatPrompt,
       endChat,
     }),
     [
@@ -112,6 +136,7 @@ export function WorkspaceShellProvider({
       inboxBadgeCount,
       pendingChat,
       startChat,
+      sendChatPrompt,
       endChat,
     ],
   );

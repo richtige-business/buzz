@@ -158,23 +158,36 @@ export function findWorkspaceChat(id: string): WorkspaceChat | undefined {
  *
  * Mock reply for now — the real one arrives with the run/activity binding.
  */
-export function buildDraftChat(id: string, prompt: string): WorkspaceChat {
+/**
+ * A conversation started from a dashboard composer. Takes every prompt sent so
+ * far, not just the opening one: the composer stays mounted below the panel, so
+ * the draft has to grow with each send rather than being rebuilt from one line.
+ */
+export function buildDraftChat(
+  id: string,
+  prompts: readonly string[],
+): WorkspaceChat {
+  const opening = prompts[0] ?? "";
+  const turns: ChatTurn[] = [];
+
+  for (const prompt of prompts) {
+    turns.push({ role: "user", text: prompt });
+    turns.push({
+      role: "agent",
+      blocks: [
+        {
+          kind: "text",
+          text: "Working on it — I am pulling the context together and will delegate what the specialists should pick up.",
+        },
+      ],
+    });
+  }
+
   return {
     id,
-    title: prompt.length > 48 ? `${prompt.slice(0, 48)}…` : prompt,
+    title: opening.length > 48 ? `${opening.slice(0, 48)}…` : opening,
     agentId: "conductor",
     status: "working",
-    turns: [
-      { role: "user", text: prompt },
-      {
-        role: "agent",
-        blocks: [
-          {
-            kind: "text",
-            text: "Working on it — I am pulling the context together and will delegate what the specialists should pick up.",
-          },
-        ],
-      },
-    ],
+    turns,
   };
 }

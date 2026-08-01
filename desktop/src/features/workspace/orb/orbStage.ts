@@ -56,10 +56,16 @@ export type OrbOptions = {
 
 type OrbInstance = {
   canvas: HTMLCanvasElement;
+  /** Zero-copy sink when the platform has it, else the `drawImage` fallback. */
+  bitmapCtx: ImageBitmapRenderingContext | null;
   ctx: CanvasRenderingContext2D | null;
   color: THREE.Color;
-  /** Device-pixel size of this orb's backing store. */
+  /** Device-pixel size of this orb's backing store, quantised to a bucket. */
   pixels: number;
+  /** CSS size, cached by ResizeObserver so no frame reads layout. */
+  cssSize: number;
+  /** Off-screen orbs are not rendered at all. */
+  onScreen: boolean;
   glasses: boolean;
   interactive: boolean;
   /** Normalised cursor target, spring-smoothed into `rot`. */
@@ -69,6 +75,34 @@ type OrbInstance = {
   springScale: number;
   detach: () => void;
 };
+
+/**
+ * Backing-store sizes are quantised to these buckets.
+ *
+ * `renderer.setSize` reallocates the drawing buffer, and it has to be called
+ * whenever consecutive orbs in a frame want different sizes. Snapping to a few
+ * buckets means the five agent-bar orbs share one buffer instead of each
+ * demanding their own, so a frame costs one reallocation per bucket rather than
+ * one per distinct pixel size.
+ */
+const PIXEL_BUCKETS = [32, 64, 128, 256, 512, 1024, 2048] as const;
+
+/**
+ * Round the backing store UP to a bucket, never down.
+ *
+ * Bucketing exists to share one buffer between orbs, not to save pixels: an orb
+ * must never render at lower resolution than it asked for, or the image
+ * changes. The top bucket is therefore far above any orb we draw, so the
+ * clamp at the end is a guard rather than a downscale.
+ */
+function bucketFor(pixels: number): number {
+  for (const bucket of PIXEL_BUCKETS) {
+    if (pixels <= bucket) {
+      return bucket;
+    }
+  }
+  return pixels;
+}
 
 type OrbGeometrySet = {
   orb: THREE.BufferGeometry;
@@ -162,6 +196,38 @@ class Stage {
   private mesh: THREE.Mesh | null = null;
   private glasses: THREE.Object3D | null = null;
   private currentPixels = 0;
+  /**
+   * True when the renderer draws into an `OffscreenCanvas` and orbs receive it
+   * via `transferToImageBitmap`, which hands the buffer over without a
+   * GPU→CPU→GPU round trip. The `drawImage` fallback needs
+   * `preserveDrawingBuffer`, which costs a driver optimisation; this path does
+   * not, so it is chosen whenever the platform supports it.
+   */
+  private readonly usesBitmapTransfer: boolean;
+  private readonly offscreen: OffscreenCanvas | null;
+  /** Handle for the render loop, so the stage can actually be torn down. */
+  private rafId: number | null = null;
+  private disposed = false;
+  /**
+   * Latest pointer position in client coordinates.
+   *
+   * One listener for the whole stage, and it does nothing but record two
+   * numbers. Each interactive orb used to add its own `pointermove` listener
+   * that called `getBoundingClientRect` — a forced layout flush, per orb, on
+   * every pointer event. A trackpad emits those up to 1000 times a second, and
+   * the flushes interleave with the render loop's canvas writes, which is
+   * layout thrashing in its textbook form: the orb gets slower the more you
+   * interact with it, which is the opposite of what it should do.
+   *
+   * The geometry it needs is resolved once per frame in `tick` instead, where a
+   * layout read costs one flush for the whole stage rather than one per event.
+   */
+  private readonly pointer = { x: 0, y: 0, seen: false };
+  private readonly onPointerMove = (event: PointerEvent) => {
+    this.pointer.x = event.clientX;
+    this.pointer.y = event.clientY;
+    this.pointer.seen = true;
+  };
   private smoothedOutput = 0;
   private smoothedScale = 1;
   /** Silhouette-derived scale that makes the bare orb fill its frame. */
@@ -173,13 +239,21 @@ class Stage {
   private glassesFitScale = 1;
 
   constructor() {
+    const canTransferBitmaps =
+      typeof OffscreenCanvas !== "undefined" &&
+      typeof OffscreenCanvas.prototype.transferToImageBitmap === "function";
+    this.offscreen = canTransferBitmaps ? new OffscreenCanvas(256, 256) : null;
+    this.usesBitmapTransfer = this.offscreen !== null;
+
     this.renderer = new THREE.WebGLRenderer({
       alpha: true,
       antialias: true,
       premultipliedAlpha: false,
-      // Required: each orb is blitted out with `drawImage` after its own
-      // render pass, so the drawing buffer must survive until it is copied.
-      preserveDrawingBuffer: true,
+      ...(this.offscreen ? { canvas: this.offscreen } : {}),
+      // Only the `drawImage` fallback needs the buffer to survive its render
+      // pass. `transferToImageBitmap` takes the buffer itself, so on that path
+      // the flag stays off and the driver keeps its swap optimisation.
+      preserveDrawingBuffer: !this.usesBitmapTransfer,
     });
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(1);
@@ -217,6 +291,10 @@ class Stage {
 
     // Start on an analytic sphere so the orb is never invisible, then swap in
     // the canonical mesh once the 3 MB Draco asset has decoded.
+    window.addEventListener("pointermove", this.onPointerMove, {
+      passive: true,
+    });
+
     this.buildMesh(new THREE.SphereGeometry(1, 96, 96));
     void loadOrbGeometry()
       .then((set) => this.applyGeometry(set))
@@ -445,9 +523,18 @@ class Stage {
   ): OrbHandle {
     const instance: OrbInstance = {
       canvas,
-      ctx: canvas.getContext("2d"),
+      bitmapCtx: this.usesBitmapTransfer
+        ? canvas.getContext("bitmaprenderer")
+        : null,
+      ctx: null,
       color: new THREE.Color(1, 1, 1),
       pixels: 0,
+      // Seeded from layout once, then maintained by ResizeObserver, so the
+      // render loop never reads layout.
+      cssSize: Math.max(canvas.clientWidth, canvas.clientHeight),
+      // Assume on-screen until the observer says otherwise: a first frame that
+      // renders needlessly is better than an orb that starts blank.
+      onScreen: true,
       glasses: options.glasses ?? false,
       interactive: options.interactive ?? false,
       target: { x: 0, y: 0 },
@@ -456,25 +543,36 @@ class Stage {
       springScale: 1,
       detach: () => {},
     };
+    if (!instance.bitmapCtx) {
+      instance.ctx = canvas.getContext("2d");
+    }
     setRawHex(instance.color, color);
 
+    // Size and visibility are pushed in by observers rather than pulled per
+    // frame. `getBoundingClientRect` in the loop forced a layout flush for
+    // every orb on every frame, interleaved with canvas writes.
+    const resizeObserver = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect;
+      if (box) {
+        instance.cssSize = Math.max(box.width, box.height);
+      }
+    });
+    resizeObserver.observe(canvas);
+
+    const intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        instance.onScreen = entries[entries.length - 1]?.isIntersecting ?? true;
+      },
+      { threshold: 0 },
+    );
+    intersectionObserver.observe(canvas);
+
+    const detachObservers = () => {
+      resizeObserver.disconnect();
+      intersectionObserver.disconnect();
+    };
+
     if (instance.interactive) {
-      // Cursor tracking, verbatim from the agent-workspace dashboard orb: the
-      // target is the pointer position relative to the orb's centre,
-      // normalised against half the window so the orb "looks" toward the
-      // pointer wherever it is on screen.
-      const clamp = (value: number) => Math.max(-1, Math.min(1, value));
-      const onMove = (event: PointerEvent) => {
-        const rect = canvas.getBoundingClientRect();
-        const cx = rect.left + rect.width / 2;
-        const cy = rect.top + rect.height / 2;
-        instance.target.x = clamp(
-          (event.clientX - cx) / (window.innerWidth / 2),
-        );
-        instance.target.y = clamp(
-          (event.clientY - cy) / (window.innerHeight / 2),
-        );
-      };
       const onEnter = () => {
         instance.hovered = true;
       };
@@ -482,11 +580,9 @@ class Stage {
         instance.hovered = false;
       };
 
-      window.addEventListener("pointermove", onMove);
       canvas.addEventListener("pointerenter", onEnter);
       canvas.addEventListener("pointerleave", onLeave);
       instance.detach = () => {
-        window.removeEventListener("pointermove", onMove);
         canvas.removeEventListener("pointerenter", onEnter);
         canvas.removeEventListener("pointerleave", onLeave);
       };
@@ -503,15 +599,46 @@ class Stage {
       // attached to a stage whose render loop had already been cancelled.
       dispose: () => {
         instance.detach();
+        detachObservers();
         this.instances.delete(instance);
       },
     };
   }
 
+  /**
+   * Tear the stage down completely.
+   *
+   * The loop used to be uncancellable on the reasoning that the stage lives as
+   * long as the app. That holds in production but not under Vite HMR: editing
+   * this file re-evaluates the module, `stage` starts out null again, and the
+   * next `registerOrb` builds a second stage — while the first one keeps its
+   * WebGL context and keeps raymarching every orb, forever. A handful of edits
+   * in one dev session is a handful of full orb renderers running in parallel,
+   * which is exactly the kind of "inexplicably slow" that has no cause visible
+   * in the code you are reading.
+   */
+  dispose(): void {
+    this.disposed = true;
+    window.removeEventListener("pointermove", this.onPointerMove);
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    for (const instance of this.instances) {
+      instance.detach();
+    }
+    this.instances.clear();
+    this.mesh?.geometry.dispose();
+    this.scene.environment?.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+
   private tick = (): void => {
-    // The stage runs for the lifetime of the app; the browser already pauses
-    // rAF while the window is hidden, so there is nothing to cancel.
-    requestAnimationFrame(this.tick);
+    if (this.disposed) {
+      return;
+    }
+    this.rafId = requestAnimationFrame(this.tick);
     if (!this.mesh || this.instances.size === 0) {
       return;
     }
@@ -534,42 +661,69 @@ class Stage {
     // Advance each instance's own cursor spring. Values are taken from the
     // agent-workspace dashboard orb: 0.06 rotation lerp, 0.35 rotation range,
     // 0.95 hover scale on a 0.14 spring.
+    const clamp = (value: number) => Math.max(-1, Math.min(1, value));
     for (const instance of this.instances) {
       if (!instance.interactive) {
         continue;
       }
+
+      // Resolved here, once per frame, rather than on every pointer event. The
+      // orb's own box is read from layout because the hero orb is positioned by
+      // a CSS transform while it travels between slots, and no observer fires
+      // on a move — but that is one read per interactive orb per frame, not one
+      // per orb per event.
+      if (this.pointer.seen && instance.onScreen) {
+        const rect = instance.canvas.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        instance.target.x = clamp(
+          (this.pointer.x - cx) / (window.innerWidth / 2),
+        );
+        instance.target.y = clamp(
+          (this.pointer.y - cy) / (window.innerHeight / 2),
+        );
+      }
+
       instance.rot.x += (instance.target.y * 0.35 - instance.rot.x) * 0.06;
       instance.rot.y += (instance.target.x * 0.35 - instance.rot.y) * 0.06;
       const hoverScale = instance.hovered ? 0.95 : 1;
       instance.springScale += (hoverScale - instance.springScale) * 0.14;
     }
 
-    // Sorting by size keeps `setSize` reallocations to one per distinct size.
-    const ordered = [...this.instances].sort((a, b) => a.pixels - b.pixels);
+    // Sorting by size keeps `setSize` reallocations to one per distinct bucket.
+    // Every visible orb renders every frame: throttling the idle pulse would
+    // change how the orb moves, and its motion is part of the design.
+    const ordered = [...this.instances]
+      .filter((instance) => instance.onScreen && instance.cssSize >= 1)
+      .sort((a, b) => a.pixels - b.pixels);
     for (const instance of ordered) {
       this.renderInstance(instance);
     }
   };
 
   private renderInstance(instance: OrbInstance): void {
-    const { canvas, ctx } = instance;
-    if (!ctx) {
+    const { canvas, bitmapCtx, ctx } = instance;
+    if (!bitmapCtx && !ctx) {
       return;
     }
 
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) {
+    // Size comes from the ResizeObserver cache — reading layout here forced a
+    // flush per orb per frame.
+    const cssSize = instance.cssSize;
+    if (cssSize < 1) {
       return;
     }
 
+    // Unchanged from the original: the orb's rendered resolution is part of its
+    // look, so it is not a performance dial.
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const pixels = Math.max(
-      1,
-      Math.round(Math.max(rect.width, rect.height) * dpr),
-    );
+    const pixels = bucketFor(Math.max(1, Math.round(cssSize * dpr)));
     instance.pixels = pixels;
 
-    if (canvas.width !== pixels || canvas.height !== pixels) {
+    // With the bitmap path the canvas takes its intrinsic size from the
+    // transferred bitmap, and CSS scales it into its box; setting it here would
+    // be overwritten anyway.
+    if (ctx && (canvas.width !== pixels || canvas.height !== pixels)) {
       canvas.width = pixels;
       canvas.height = pixels;
     }
@@ -601,8 +755,18 @@ class Stage {
 
     this.renderer.render(this.scene, this.camera);
 
-    ctx.clearRect(0, 0, pixels, pixels);
-    ctx.drawImage(this.renderer.domElement, 0, 0, pixels, pixels);
+    if (bitmapCtx && this.offscreen) {
+      // Hands the drawing buffer straight to the orb's canvas. No readback, no
+      // copy — this is the operation the `drawImage` path spent its whole frame
+      // budget on.
+      bitmapCtx.transferFromImageBitmap(this.offscreen.transferToImageBitmap());
+      return;
+    }
+
+    if (ctx) {
+      ctx.clearRect(0, 0, pixels, pixels);
+      ctx.drawImage(this.renderer.domElement, 0, 0, pixels, pixels);
+    }
   }
 }
 
@@ -618,4 +782,14 @@ export function registerOrb(
     (window as unknown as Record<string, unknown>).__deinsOrbStage = stage;
   }
   return handle;
+}
+
+// Replacing this module leaves the previous stage running with its own WebGL
+// context and render loop. Hand it back before the new module takes over.
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    stage?.dispose();
+    stage = null;
+    geometryPromise = null;
+  });
 }

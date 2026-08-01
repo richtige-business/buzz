@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
+import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 
 /**
  * One orb that travels between layouts.
@@ -85,9 +86,19 @@ export function WorkspaceHeroOrbLayer({
     [measureSoon],
   );
 
-  // Re-measure whenever the surface *or* a claimed slot changes geometry — the
-  // overlay widens when a connected app opens, which moves the header slot
-  // without resizing the surface.
+  // Opening a connected app narrows the chat column, which *moves* the header
+  // slot without resizing it — and a ResizeObserver never fires on a move. So
+  // the app is an explicit re-measure trigger rather than something the
+  // observers below can catch.
+  const activeApp = useOptionalWorkspaceShell()?.activeApp ?? null;
+  React.useEffect(() => {
+    // The value is not an input — naming it here is what makes the changed app
+    // a dependency, and re-measuring on that change is the whole point.
+    void activeApp;
+    measureSoon();
+  }, [activeApp, measureSoon]);
+
+  // Re-measure whenever the surface or a claimed slot changes size.
   React.useEffect(() => {
     measure();
     const observer = new ResizeObserver(measure);
@@ -99,10 +110,16 @@ export function WorkspaceHeroOrbLayer({
       observer.observe(slot.element);
     }
     window.addEventListener("resize", measure);
+    // A slot can sit inside a scrollable region (the dashboard's middle area
+    // scrolls internally on a short window) — scrolling moves the slot without
+    // resizing it, and scroll events don't bubble, so a capturing window
+    // listener is the only way to catch scrolling on any descendant.
+    window.addEventListener("scroll", measure, true);
     return () => {
       observer.disconnect();
       observersRef.current = null;
       window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
     };
   }, [measure]);
 

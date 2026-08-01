@@ -58,7 +58,7 @@ export function MarketplaceScreen() {
       <div className="grid grid-cols-3 gap-3">
         {MARKETPLACE_ENTRIES.map((entry) => (
           <article
-            className="relative rounded-xl border border-border bg-card p-3.5 pb-14"
+            className="relative rounded-xl border border-border bg-background p-3.5 pb-14"
             data-testid="workspace-marketplace-card"
             key={entry.name}
           >

@@ -17,7 +17,8 @@ import type { ChannelType, ChannelVisibility } from "@/shared/api/types";
 import { UpdateIndicator } from "@/features/settings/UpdateIndicator";
 import { cn } from "@/shared/lib/cn";
 import { channelChrome } from "@/shared/layout/chromeLayout";
-import { ConversationModeToggle } from "@/features/workspace/ui/ConversationModeToggle";
+import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
+import { WorkspaceWindowActions } from "@/features/workspace/ui/conversation/WorkspaceWindowActions";
 import { Button } from "@/shared/ui/button";
 import { writeTextToClipboard } from "@/shared/lib/clipboard";
 
@@ -100,6 +101,12 @@ export function ChatHeader({
   transparentChrome = false,
 }: ChatHeaderProps) {
   const trimmedDescription = description?.trim() ?? "";
+  // Inside the Deins workspace the conversation is rendered in a window, and
+  // this header is that window's header: flush against the card, a real bottom
+  // border instead of the floating blurred chrome, and the window's own action
+  // buttons on the right. Buzz outside the workspace shell is unaffected.
+  const workspaceShell = useOptionalWorkspaceShell();
+  const isWorkspaceWindow = Boolean(workspaceShell) && belowSystemChrome;
 
   async function handleCopyTitle() {
     const value = title.trim();
@@ -118,11 +125,17 @@ export function ChatHeader({
       className={cn(
         "pointer-events-auto relative z-30 min-w-0 shrink-0 cursor-default select-none bg-transparent px-5 py-2 transition-[margin,padding] duration-200 ease-linear",
         overlaysContent && !belowSystemChrome && "-mb-14",
+        isWorkspaceWindow && "border-b border-border px-4 py-0",
       )}
       data-testid="chat-header"
       data-tauri-drag-region
     >
-      <div className="flex h-9 min-w-0 items-center gap-2.5">
+      <div
+        className={cn(
+          "flex h-9 min-w-0 items-center gap-2.5",
+          isWorkspaceWindow && "h-16",
+        )}
+      >
         <div className="min-w-0 flex-1">
           <div className="group/title flex min-w-0 items-center gap-[4px] overflow-hidden">
             <div className="flex shrink-0 items-center">
@@ -163,18 +176,23 @@ export function ChatHeader({
           </div>
         </div>
 
-        {/* Chat / Canvas is local to this conversation, never global chrome. */}
-        <ConversationModeToggle />
-
         <div className="flex shrink-0 items-center gap-1">
           <UpdateIndicator />
           {actions ? <div className="shrink-0">{actions}</div> : null}
+          {isWorkspaceWindow ? (
+            <div className="ml-1.5 shrink-0">
+              <WorkspaceWindowActions />
+            </div>
+          ) : null}
         </div>
       </div>
     </header>
   );
 
-  if (!belowSystemChrome) {
+  // The window supplies the surface the header sits on, so the floating blurred
+  // chrome wrapper — and its negative margin, which exists to pull the header
+  // over content it overlays — would only fight the card.
+  if (!belowSystemChrome || isWorkspaceWindow) {
     return header;
   }
 

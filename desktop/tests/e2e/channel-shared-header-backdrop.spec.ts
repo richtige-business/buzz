@@ -39,6 +39,8 @@ async function waitForMockLiveSubscription(
 }
 
 test.describe("channel shared header backdrop", () => {
+  test.beforeEach(() => test.setTimeout(120_000));
+
   test.use({ viewport: { width: 1280, height: 720 } });
 
   test("spans channel and split auxiliary columns with one backdrop", async ({
@@ -46,6 +48,16 @@ test.describe("channel shared header backdrop", () => {
   }) => {
     await installMockBridge(page);
     await page.goto("/");
+    // The workspace shell parses the full bundle off an uncompressed static
+    // server on every fresh context, which outlasts the default expect
+    // timeout; wait for the chrome once rather than racing the boot splash.
+    await expect(page.getByTestId("app-top-chrome")).toBeVisible({
+      timeout: 90_000,
+    });
+    // Buzz's channels are listed under Spaces since the workspace split; Home
+    // shows recent chats instead, so the scope has to be selected before any
+    // channel row exists to click.
+    await page.getByTestId("workspace-scope-spaces").click();
     await page.getByTestId(`channel-${CHANNEL_NAME}`).click();
     await expect(page.getByTestId("chat-title")).toHaveText(CHANNEL_NAME);
     await waitForMockLiveSubscription(page, CHANNEL_NAME);

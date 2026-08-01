@@ -41,48 +41,87 @@ export function WorkspaceDashboardLayout({
   subtitle?: string;
   widgetOptions: readonly { label: string; hint: string }[];
 }) {
+  const { pendingChat, activeApp } = useWorkspaceShell();
+  const hasChat = pendingChat !== null;
+  // A conversation with a connected app beside it is a working surface, not a
+  // reading column: it drops the dashboard's centred measure and runs edge to
+  // edge, so chat and app each get real room.
+  const isWideSurface = hasChat && activeApp !== null;
+
   return (
     <div
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       data-testid="workspace-dashboard"
     >
       <WorkspaceHeroOrbLayer tone={orbTone}>
         <WorkspaceSurfaceBars showConversationToggle />
 
-        <div className="absolute right-5 top-4 z-30">
-          <AddWidgetMenu options={widgetOptions} />
+        {hasChat ? null : (
+          <div className="absolute right-5 top-4 z-30">
+            <AddWidgetMenu options={widgetOptions} />
+          </div>
+        )}
+
+        <div
+          className={cn(
+            "mx-auto flex w-full min-h-0 flex-1 flex-col pb-8",
+            isWideSurface ? "max-w-none px-5" : "max-w-6xl px-8",
+            hasChat ? "pt-3" : "pt-10",
+          )}
+        >
+          {/* The conversation takes the dashboard's own body rather than
+              covering it, and the composer travels *into* it — one input across
+              the whole conversation, mounted inside the chat column so it moves
+              with the column when a connected app opens. */}
+          {hasChat ? (
+            <WorkspaceDashboardChat composer={composer} />
+          ) : (
+            <>
+              {/* Home carries a prompts row Spaces doesn't, so the two never sit
+                  at quite the same height — and on a short window, either can
+                  run taller than the surface. Both dashboards share this same
+                  region so both degrade the same way: it scrolls on its own,
+                  `min-h-full` + `justify-center` keeps the header/orb/cards
+                  centred exactly as before whenever there's room to spare, and
+                  the composer sits fixed below it, so it's never the thing that
+                  goes missing. */}
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <div className="flex min-h-full flex-col justify-center">
+                  <header className="text-center">
+                    <p className="text-2xs font-bold uppercase tracking-[0.16em] text-primary/70">
+                      {kicker}
+                    </p>
+                    <h2 className="mt-3 font-serif text-4xl font-medium tracking-tight text-foreground">
+                      {title}
+                    </h2>
+                    {subtitle ? (
+                      <p className="mt-1.5 text-xs text-muted-foreground">
+                        {subtitle}
+                      </p>
+                    ) : null}
+                  </header>
+
+                  {children}
+                </div>
+              </div>
+
+              <div className="shrink-0 pt-8">{composer}</div>
+            </>
+          )}
         </div>
-
-        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-8 pb-8 pt-10">
-          <header className="text-center">
-            <p className="text-2xs font-bold uppercase tracking-[0.16em] text-primary/70">
-              {kicker}
-            </p>
-            <h2 className="mt-3 font-serif text-4xl font-medium tracking-tight text-foreground">
-              {title}
-            </h2>
-            {subtitle ? (
-              <p className="mt-1.5 text-xs text-muted-foreground">{subtitle}</p>
-            ) : null}
-          </header>
-
-          {children}
-
-          <div className="mt-auto pt-8">{composer}</div>
-        </div>
-
-        <WorkspaceChatOverlay />
       </WorkspaceHeroOrbLayer>
     </div>
   );
 }
 
 /**
- * A conversation started from the composer pops over the workspace rather than
- * navigating away: the dashboard stays visible underneath, and the hero orb
- * flies from the centre into the window header (see `WorkspaceHeroOrb`).
+ * The conversation panel that opens above the dashboard composer.
+ *
+ * Sits in the layout flow, not over it: the composer that started the chat
+ * stays exactly where it was and remains the only input, so nothing is
+ * obscured and the panel keeps a bounded, predictable width.
  */
-function WorkspaceChatOverlay() {
+function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
   const { pendingChat, endChat, activeApp } = useWorkspaceShell();
 
   React.useEffect(() => {
@@ -103,37 +142,32 @@ function WorkspaceChatOverlay() {
   }
 
   return (
+    // Deliberately not animated in: an entrance animation starts from
+    // invisible, and anything that pauses it (a background window, reduced
+    // motion) would leave the panel blank. The movement is carried by the orb
+    // flying into the header instead, which starts from a visible state.
+    //
+    // Wider than the composer below it, which keeps its own size: the panel is
+    // the thing being read and worked in, the input is just the input. With a
+    // connected app attached the cap comes off entirely and the two panes use
+    // the full surface. Applied without a transition on purpose: an interrupted
+    // width animation leaves the panel collapsed to a sliver.
+    //
+    // No frame of its own: the window and the app panel each carry their own
+    // surface, and an outer border would box them together into one window.
     <div
-      className="absolute inset-0 z-40 flex justify-center px-6 pb-6 pt-[72px]"
-      data-testid="workspace-chat-overlay"
+      className={cn(
+        "mx-auto flex min-h-0 w-full flex-1 flex-col",
+        activeApp ? "max-w-none" : "max-w-4xl",
+      )}
+      data-testid="workspace-chat-panel"
     >
-      {/* Deliberately not animated in: an entrance animation starts from
-          invisible, and anything that pauses it (a background window, reduced
-          motion) would leave the panel blank. The movement is carried by the
-          orb flying into the header instead, which starts from a visible
-          state. The header's slot is also at its final position from the first
-          frame this way, so the orb has a fixed target.
-
-          Width grows when a connected app opens, otherwise the two-pane layout
-          inside would be crushed into the conversation's own width. Applied
-          without a transition on purpose: an interrupted width animation
-          leaves the panel collapsed to a sliver.
-
-          No frame of its own: the window, the composer and the app panel each
-          carry their own surface, and an outer border would box them together
-          into one window — the bundle has them floating separately. */}
-      <div
-        className={cn(
-          "flex w-full flex-col",
-          activeApp ? "max-w-full" : "max-w-[980px]",
-        )}
-      >
-        <AgentTerminalChat
-          chat={buildDraftChat(pendingChat.id, pendingChat.prompt)}
-          onClose={endChat}
-          variant="overlay"
-        />
-      </div>
+      <AgentTerminalChat
+        chat={buildDraftChat(pendingChat.id, pendingChat.prompts)}
+        composer={composer}
+        onClose={endChat}
+        variant="overlay"
+      />
     </div>
   );
 }
@@ -204,7 +238,7 @@ export function WorkspaceInsightCard({
   return (
     <article
       className={cn(
-        "w-full rounded-2xl border border-border bg-card/80 p-4 shadow-sm backdrop-blur-sm",
+        "w-full rounded-2xl border border-border bg-background/70 p-4 shadow-sm backdrop-blur-sm",
         className,
       )}
       data-testid="workspace-insight-card"

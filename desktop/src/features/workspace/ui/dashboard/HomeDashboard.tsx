@@ -53,45 +53,52 @@ const PROMPTS = [
  * control is local to a conversation.
  */
 export function HomeDashboard() {
-  const { activeAgentId, startChat } = useWorkspaceShell();
+  const { activeAgentId, pendingChat, sendChatPrompt } = useWorkspaceShell();
   const agent = findWorkspaceAgent(activeAgentId);
   const tone = agent?.tone ?? "#9270b7";
 
-  // The conversation pops over the workspace instead of navigating away, so
-  // the dashboard stays visible underneath and the hero orb can fly into the
-  // window header.
-  const openPersonalChat = (prompt: string) => startChat(prompt);
+  // The conversation opens above this composer instead of navigating away, and
+  // the composer keeps feeding it — so the dashboard stays in place and the
+  // hero orb can fly into the window header.
+  const openPersonalChat = (prompt: string) => sendChatPrompt(prompt);
 
   return (
     <WorkspaceDashboardLayout
       composer={
         <>
           {/* Suggestions sit above the composer, so the input stays the last
-              thing before the edge of the surface. */}
-          <div className="mx-auto mb-4 grid w-full max-w-2xl grid-cols-3 gap-2.5">
-            {PROMPTS.map((prompt) => (
-              <button
-                className="rounded-xl border border-border bg-card/60 p-3 text-left transition-colors hover:bg-card"
-                data-testid="workspace-prompt"
-                key={prompt.title}
-                onClick={() => openPersonalChat(prompt.title)}
-                type="button"
-              >
-                <span className="grid size-6 place-items-center rounded-lg bg-accent text-accent-foreground">
-                  <prompt.icon className="size-3" />
-                </span>
-                <b className="mt-2.5 block text-2xs font-semibold text-foreground">
-                  {prompt.title}
-                </b>
-                <span className="text-2xs text-muted-foreground">
-                  {prompt.hint}
-                </span>
-              </button>
-            ))}
-          </div>
+              thing before the edge of the surface. They are entry points into a
+              conversation, so once one is running the panel takes their room. */}
+          {pendingChat ? null : (
+            <div className="mx-auto mb-4 grid w-full max-w-2xl grid-cols-3 gap-2.5">
+              {PROMPTS.map((prompt) => (
+                <button
+                  className="rounded-xl border border-border bg-background/60 p-3 text-left transition-colors hover:bg-background"
+                  data-testid="workspace-prompt"
+                  key={prompt.title}
+                  onClick={() => openPersonalChat(prompt.title)}
+                  type="button"
+                >
+                  <span className="grid size-6 place-items-center rounded-lg bg-accent text-accent-foreground">
+                    <prompt.icon className="size-3" />
+                  </span>
+                  <b className="mt-2.5 block text-2xs font-semibold text-foreground">
+                    {prompt.title}
+                  </b>
+                  <span className="text-2xs text-muted-foreground">
+                    {prompt.hint}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
           <WorkspaceComposer
             onSubmit={openPersonalChat}
-            placeholder="Ask anything, start a task, or brief your agents…"
+            placeholder={
+              pendingChat
+                ? `Message ${agent?.name ?? "your agent"} …`
+                : "Ask anything, start a task, or brief your agents…"
+            }
             tools={HOME_COMPOSER_TOOLS}
           />
         </>

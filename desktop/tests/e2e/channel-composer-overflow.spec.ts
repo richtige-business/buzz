@@ -125,11 +125,26 @@ async function expectOverlayBottomMask(
 }
 
 test.describe("composer overlays mask scrolled content", () => {
+  // Every test here boots a fresh context against an uncompressed static
+  // build, which costs far more than the suite-wide 30s budget leaves for the
+  // assertions themselves.
+  test.beforeEach(() => test.setTimeout(120_000));
+
   test("channel timeline rows fade out behind the composer", async ({
     page,
   }) => {
     await installMockBridge(page);
     await page.goto("/");
+    // The workspace shell parses the full bundle off an uncompressed static
+    // server on every fresh context, which outlasts the default expect
+    // timeout; wait for the chrome once rather than racing the boot splash.
+    await expect(page.getByTestId("app-top-chrome")).toBeVisible({
+      timeout: 90_000,
+    });
+    // Buzz's channels are listed under Spaces since the workspace split; Home
+    // shows recent chats instead, so the scope has to be selected before any
+    // channel row exists to click.
+    await page.getByTestId("workspace-scope-spaces").click();
     await page.getByTestId(`channel-${CHANNEL}`).click();
     await expect(page.getByTestId("message-timeline")).toBeVisible();
     await waitForMockLiveSubscription(page, CHANNEL);
@@ -169,6 +184,16 @@ test.describe("composer overlays mask scrolled content", () => {
   }) => {
     await installMockBridge(page);
     await page.goto("/");
+    // The workspace shell parses the full bundle off an uncompressed static
+    // server on every fresh context, which outlasts the default expect
+    // timeout; wait for the chrome once rather than racing the boot splash.
+    await expect(page.getByTestId("app-top-chrome")).toBeVisible({
+      timeout: 90_000,
+    });
+    // Buzz's channels are listed under Spaces since the workspace split; Home
+    // shows recent chats instead, so the scope has to be selected before any
+    // channel row exists to click.
+    await page.getByTestId("workspace-scope-spaces").click();
     await page.getByTestId(`channel-${CHANNEL}`).click();
     await waitForMockLiveSubscription(page, CHANNEL);
     await waitForMockLiveSubscription(page, CHANNEL, TYPING_KIND);
@@ -204,6 +229,16 @@ test.describe("composer overlays mask scrolled content", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await installMockBridge(page);
     await page.goto("/");
+    // The workspace shell parses the full bundle off an uncompressed static
+    // server on every fresh context, which outlasts the default expect
+    // timeout; wait for the chrome once rather than racing the boot splash.
+    await expect(page.getByTestId("app-top-chrome")).toBeVisible({
+      timeout: 90_000,
+    });
+    // Buzz's channels are listed under Spaces since the workspace split; Home
+    // shows recent chats instead, so the scope has to be selected before any
+    // channel row exists to click.
+    await page.getByTestId("workspace-scope-spaces").click();
     await page.getByTestId(`channel-${CHANNEL}`).click();
 
     const dock = page
@@ -217,6 +252,16 @@ test.describe("composer overlays mask scrolled content", () => {
   test("bottom-pinned messages clear a growing composer", async ({ page }) => {
     await installMockBridge(page);
     await page.goto("/");
+    // The workspace shell parses the full bundle off an uncompressed static
+    // server on every fresh context, which outlasts the default expect
+    // timeout; wait for the chrome once rather than racing the boot splash.
+    await expect(page.getByTestId("app-top-chrome")).toBeVisible({
+      timeout: 90_000,
+    });
+    // Buzz's channels are listed under Spaces since the workspace split; Home
+    // shows recent chats instead, so the scope has to be selected before any
+    // channel row exists to click.
+    await page.getByTestId("workspace-scope-spaces").click();
     await page.getByTestId(`channel-${CHANNEL}`).click();
     await expect(page.getByTestId("message-timeline")).toBeVisible();
     await waitForMockLiveSubscription(page, CHANNEL);
@@ -282,6 +327,16 @@ test.describe("composer overlays mask scrolled content", () => {
   }) => {
     await installMockBridge(page);
     await page.goto("/");
+    // The workspace shell parses the full bundle off an uncompressed static
+    // server on every fresh context, which outlasts the default expect
+    // timeout; wait for the chrome once rather than racing the boot splash.
+    await expect(page.getByTestId("app-top-chrome")).toBeVisible({
+      timeout: 90_000,
+    });
+    // Buzz's channels are listed under Spaces since the workspace split; Home
+    // shows recent chats instead, so the scope has to be selected before any
+    // channel row exists to click.
+    await page.getByTestId("workspace-scope-spaces").click();
     await page.getByTestId(`channel-${CHANNEL}`).click();
     await expect(page.getByTestId("message-timeline")).toBeVisible();
     await waitForMockLiveSubscription(page, CHANNEL);

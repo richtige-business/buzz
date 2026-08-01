@@ -41,7 +41,9 @@ export function WorkspaceSurfaceBars({
     >
       {showConversationToggle ? <ConversationModeToggle /> : null}
 
-      {/* Centred against the surface, independent of what sits on the left. */}
+      {/* The two bars are centred together as one group. Centring the agent bar
+          alone and hanging the app bar off its edge leaves the pair visibly
+          lopsided, since the app bar is the wider of the two. */}
       <div className="pointer-events-none absolute inset-x-0 flex justify-center">
         <div className="pointer-events-auto flex items-center gap-3">
           <WorkspaceAgentBar

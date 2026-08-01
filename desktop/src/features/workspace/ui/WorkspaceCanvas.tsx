@@ -87,7 +87,7 @@ export function WorkspaceCanvasBody() {
         <div className="grid grid-cols-3 gap-3">
           {LANES.map((lane) => (
             <article
-              className="rounded-2xl border border-border bg-card p-4"
+              className="rounded-2xl border border-border bg-background p-4"
               key={lane.id}
             >
               <div className="flex items-center gap-2 text-2xs font-bold uppercase tracking-wider text-muted-foreground">

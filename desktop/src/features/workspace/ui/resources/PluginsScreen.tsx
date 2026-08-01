@@ -46,7 +46,7 @@ export function PluginsScreen() {
     >
       <WorkspaceTabs onValueChange={setTab} tabs={TABS} value={tab} />
 
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
+      <div className="overflow-hidden rounded-xl border border-border bg-background">
         {entries.map((entry) => (
           <article
             className="grid grid-cols-[38px_1.3fr_1fr_80px_28px] items-center gap-3 border-b border-border/60 px-4 py-3 last:border-b-0"

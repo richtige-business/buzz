@@ -12,9 +12,15 @@ const MODES: readonly { id: ConversationMode; label: string }[] = [
 /**
  * Chat / Canvas switch.
  *
- * Deliberately local to a conversation header — never global chrome, and never
- * on the Home or Spaces dashboards. Every personal chat, DM, channel and
- * council has its own canvas.
+ * Carried by `WorkspaceSurfaceBars`, which every surface renders — that is what
+ * keeps the switch in an identical position across dashboards, agent chats and
+ * Buzz conversations. Mount it exactly once per surface: Buzz's own
+ * `ChatHeader` used to carry a second copy, which rendered the switch twice in
+ * every channel and DM.
+ *
+ * The one deliberate extra mount is `WorkspaceCanvas`, because Buzz's chat
+ * header is not mounted in canvas mode and the canvas would otherwise have no
+ * way back.
  */
 export function ConversationModeToggle() {
   const shell = useOptionalWorkspaceShell();
