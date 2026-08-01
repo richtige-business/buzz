@@ -26,7 +26,9 @@ import type {
 import { normalizePubkey } from "@/shared/lib/pubkey";
 import {
   reconcileStarter,
+  starterPersonaUpdateInput,
   SUPERSEDED_STARTER_NAMES,
+  SUPERSEDED_STARTER_PROMPTS,
 } from "./welcomeStarterReconcile.ts";
 
 export const WELCOME_GUIDE_AGENT_NAME = "Conductor";
@@ -354,7 +356,7 @@ async function provisionWelcomeTeam(
         : null,
       starter,
       SUPERSEDED_STARTER_NAMES,
-      [LEGACY_WELCOME_GUIDE_SYSTEM_PROMPT],
+      [...SUPERSEDED_STARTER_PROMPTS, LEGACY_WELCOME_GUIDE_SYSTEM_PROMPT],
     );
 
     // The persona is authoritative and the managed instance below is only a
@@ -362,11 +364,9 @@ async function provisionWelcomeTeam(
     // leave the relay-published persona under its old identity, and the next
     // agent created from it would be born with that stale name and prompt.
     if (personaUpdate) {
-      persona = await updatePersona({
-        id: persona.id,
-        displayName: personaUpdate.name ?? persona.displayName,
-        systemPrompt: personaUpdate.systemPrompt ?? persona.systemPrompt,
-      });
+      persona = await updatePersona(
+        starterPersonaUpdateInput(persona, personaUpdate),
+      );
       personasById.set(persona.id, persona);
     }
 
