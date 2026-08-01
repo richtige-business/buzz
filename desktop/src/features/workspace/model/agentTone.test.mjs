@@ -21,3 +21,8 @@ test("derivation is stable for the same persona id", () => {
 test("the welcome team's two specialists get distinct tones", () => {
   assert.notEqual(agentTone("builtin:honey", false), agentTone("builtin:bumble", false));
 });
+
+test("the reference's named roles keep the tones it assigned them", () => {
+  assert.equal(agentTone("builtin:honey", false), "#5d9eb5");
+  assert.equal(agentTone("builtin:bumble", false), "#7aa276");
+});
