@@ -31,6 +31,7 @@ import { ProjectCommitDetailPanel } from "./ProjectCommitDetailPanel";
 import { ActivityPanel, ContributorsPanel } from "./ProjectDetailFeedPanels";
 import { ProjectIssuesPanel } from "./ProjectIssuesPanel";
 import type { OpenMergeRecoveryTerminal } from "./MergePullRequestButton";
+import { ProjectHomePanel } from "./ProjectHomePanel";
 import { ProjectOverviewPanel } from "./ProjectOverviewPanel";
 import {
   PullRequestDetailHeader,
@@ -364,6 +365,7 @@ export function WorkspaceTabs({
       ) : null}
 
       <TabsContent className="m-0" value="overview">
+        <ProjectHomePanel />
         <ProjectOverviewPanel
           contributors={displayedContributors}
           files={files}
