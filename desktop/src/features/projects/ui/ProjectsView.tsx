@@ -19,9 +19,9 @@ import { ProjectsActivityFeed } from "@/features/projects/ui/ProjectsActivityFee
 import {
   EmptyFilteredState,
   EmptyState,
-  ProjectGridCard,
   ProjectListRow,
 } from "@/features/projects/ui/ProjectCards";
+import { ProjectCardGrid } from "@/features/projects/ui/ProjectCardGrid";
 import { CreateProjectDialog } from "@/features/projects/ui/CreateProjectDialog";
 import { CreateProjectIssueDialog } from "@/features/projects/ui/CreateProjectIssueDialog";
 import { CreatePullRequestDialog } from "@/features/projects/ui/CreatePullRequestDialog";
@@ -182,6 +182,7 @@ export function ProjectsView() {
   const [storedViewMode, setStoredViewMode] =
     React.useState<ProjectsViewMode | null>(() => readStoredViewMode());
   const [sort, setSort] = React.useState<ProjectsSort>(() => readStoredSort());
+  const [search, setSearch] = React.useState("");
   const viewMode =
     storedViewMode ??
     (projects.length > MANY_PROJECTS_THRESHOLD ? "list" : "grid");
@@ -291,8 +292,17 @@ export function ProjectsView() {
       return [];
     }
 
+    const query = search.trim().toLowerCase();
+
     const sortedProjects = projects
       .filter((project) => {
+        if (
+          query &&
+          !project.name.toLowerCase().includes(query) &&
+          !project.description.toLowerCase().includes(query)
+        ) {
+          return false;
+        }
         const summary = activitySummariesQuery.data?.[project.repoAddress];
         const people = projectPeople(project, summary);
         if (repositoryScope === "mine")
@@ -331,6 +341,7 @@ export function ProjectsView() {
     profiles,
     projects,
     repositoryScope,
+    search,
     sort,
   ]);
 
@@ -451,31 +462,20 @@ export function ProjectsView() {
     visibleProjects.length === 0 ? (
       <EmptyFilteredState />
     ) : viewMode === "grid" ? (
-      <div
-        className={cn(
-          "grid gap-3 md:grid-cols-2",
-          filter !== "all" && "xl:grid-cols-3",
-        )}
-      >
-        {visibleProjects.map((project) => {
-          const summary = activitySummariesQuery.data?.[project.repoAddress];
-          return (
-            <ProjectGridCard
-              canDelete={isProjectOwnedByCurrentUser(project, currentPubkey)}
-              deleteDisabled={deleteProjectMutation.isPending}
-              hasLocal={hasLocalCheckout(project, localRepoNames)}
-              key={project.id}
-              onDelete={handleDeleteProject}
-              onOpen={handleOpenProject}
-              onOpenTerminal={handleOpenTerminal}
-              people={projectPeople(project, summary)}
-              profiles={profiles}
-              project={project}
-              summary={summary}
-            />
-          );
-        })}
-      </div>
+      <ProjectCardGrid
+        deleteDisabled={deleteProjectMutation.isPending}
+        hasLocalCheckout={(project) =>
+          hasLocalCheckout(project, localRepoNames)
+        }
+        isProjectDeletable={(project) =>
+          isProjectOwnedByCurrentUser(project, currentPubkey)
+        }
+        onDelete={handleDeleteProject}
+        onOpen={handleOpenProject}
+        onOpenTerminal={handleOpenTerminal}
+        projects={visibleProjects}
+        summaries={activitySummariesQuery.data}
+      />
     ) : (
       <div className={PROJECT_LIST_CONTAINER_CLASS}>
         {visibleProjects.map((project) => {
@@ -567,6 +567,7 @@ export function ProjectsView() {
   const projectsHeader = (
     <ProjectsHeaderBar
       onCreateProject={() => setCreateProjectOpen(true)}
+      onSearchChange={setSearch}
       onSortChange={(value) => handleSortChange(value as ProjectsSort)}
       sort={sort}
       sortOptions={[
