@@ -71,7 +71,7 @@ import { topChromeInset } from "@/shared/layout/chromeLayout";
 import { cn } from "@/shared/lib/cn";
 import { normalizePubkey } from "@/shared/lib/pubkey";
 import { Button } from "@/shared/ui/button";
-import { PageHeader } from "@/shared/ui/PageHeader";
+import { ProjectsHeaderBar } from "./ProjectsHeaderBar";
 
 const MANY_PROJECTS_THRESHOLD = 12;
 const REPOSITORY_SCOPE_OPTIONS: Array<{
@@ -569,10 +569,15 @@ export function ProjectsView() {
   );
 
   const projectsHeader = (
-    <PageHeader
-      className="pointer-events-auto mb-8"
-      description="Set up and manage your projects."
-      title="Projects"
+    <ProjectsHeaderBar
+      onCreateProject={() => setCreateProjectOpen(true)}
+      onSortChange={(value) => handleSortChange(value as ProjectsSort)}
+      sort={sort}
+      sortOptions={[
+        { label: "Last updated", value: "updated" },
+        { label: "Created date", value: "created" },
+        { label: "Name", value: "name" },
+      ]}
     />
   );
 
