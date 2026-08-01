@@ -38,10 +38,7 @@ import {
   PullRequestMetaRail,
   PullRequestsPanel,
 } from "./ProjectPullRequestsPanel";
-import {
-  ProjectTabsList,
-  PullRequestTabsList,
-} from "./ProjectWorkspaceTabList";
+import { PullRequestTabsList } from "./ProjectWorkspaceTabList";
 import { ProjectPullRequestFilesChangedPanel } from "./ProjectPullRequestFilesChangedPanel";
 import { CreatePullRequestDialog } from "./CreatePullRequestDialog";
 import {
@@ -275,8 +272,10 @@ export function WorkspaceTabs({
       onValueChange={handleTabChange}
       value={selectedTab}
     >
-      <div className="flex h-10 min-w-0 items-center gap-1">
-        <ProjectTabsList prsActive={isPullRequestSelected} />
+      {/* No tab bar. One destination does not need a switcher, and the
+          reference has none — the project screen is the project. The terminal
+          stays because it acts on the project rather than navigating away. */}
+      <div className="flex h-10 min-w-0 items-center justify-end gap-1">
         {onOpenTerminal ? (
           <Button
             aria-label="Open terminal"
@@ -376,7 +375,7 @@ export function WorkspaceTabs({
         moves one tab across, where it can be what it actually is.
       */}
       <TabsContent className="m-0" value="overview">
-        <ProjectHomePanel />
+        <ProjectHomePanel projectId={project.id} projectName={project.name} />
       </TabsContent>
 
       <TabsContent className="m-0" value="readme">
