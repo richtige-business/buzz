@@ -80,7 +80,7 @@ export function ProjectContextRail({
   onOpenMemory,
 }: ProjectContextRailProps) {
   return (
-    <aside className="border-border/60 divide-border/60 rounded-2xl border bg-card/40">
+    <aside className="buzz-glass divide-border/60 overflow-hidden rounded-2xl border-0">
       <RailCard
         addLabel="Add instructions"
         description="Add instructions to tailor responses in this project."

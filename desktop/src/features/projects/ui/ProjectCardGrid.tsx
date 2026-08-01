@@ -81,7 +81,7 @@ export function ProjectCard({
 }: ProjectCardProps) {
   return (
     <Card
-      className="group relative flex flex-col gap-3 p-4 shadow-none transition-colors duration-150 hover:border-border hover:bg-muted/20"
+      className="buzz-glass buzz-glass-interactive group relative flex flex-col gap-3 border-0 bg-transparent p-4 shadow-none"
       data-testid={`project-card-${project.dtag}`}
     >
       <ProjectCardButton

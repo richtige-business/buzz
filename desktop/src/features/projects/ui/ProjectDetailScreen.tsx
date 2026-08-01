@@ -781,6 +781,9 @@ export function ProjectDetailScreen(props: ProjectDetailScreenProps) {
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Same light source as the list. The composer and the context rail
+              are glass, and without this they blur flat darkness. */}
+          <div aria-hidden="true" className="buzz-depth-field" />
           <div
             className={cn(
               "pointer-events-none relative z-30 overflow-hidden rounded-tl-xl bg-background/80 backdrop-blur-md supports-backdrop-filter:bg-background/70 dark:bg-background/70 dark:backdrop-blur-xl dark:supports-backdrop-filter:bg-background/55",
@@ -877,7 +880,7 @@ export function ProjectDetailScreen(props: ProjectDetailScreenProps) {
             </div>
           </div>
 
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
+          <div className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
             <div className="w-full space-y-3 pt-[calc(var(--buzz-channel-content-top-padding,5.75rem)_+_1px)]">
               <ProjectDetailHeader project={project} safeWebUrl={safeWebUrl} />
 

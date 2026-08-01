@@ -1,0 +1,151 @@
+/**
+ * Glass surfaces.
+ *
+ * Glass with nothing behind it is a grey rectangle with a corner radius, and
+ * that is what most of what calls itself glassmorphism actually is. The
+ * reference scan makes the point twice over: Suno and Origin read as glass
+ * because a colour field sits underneath, while Revolut's dark modal over flat
+ * dark reads as a plain panel despite doing the same blur.
+ *
+ * So `buzz-depth-field` comes first and `buzz-glass` is only ever applied on
+ * top of it. Two rules follow from DIRECTION > Depth strategy:
+ *
+ *   - The upper edge is brighter than the lower one. Light comes from above.
+ *     This is the single detail that separates Apple's glass from CSS glass,
+ *     and it is why the highlight here is a masked gradient border rather than
+ *     a flat 1px line.
+ *   - At most two glass layers stack. Three turn to mud.
+ *
+ * `backdrop-filter` was verified to survive this project's Vite 8 + Tailwind 4
+ * pipeline (lightningcss is not installed, and the built CSS keeps the full
+ * variable chain). Where the browser lacks support the fallback is opaque, not
+ * a half-transparent compromise that would read as a mistake.
+ */
+
+@layer components {
+  /*
+   * Painted as a real layer rather than a negative-z pseudo-element. The first
+   * attempt used `z-index: -1` inside an `isolation: isolate` context and never
+   * appeared at all — not even filled solid red, which is how it was caught.
+   * An explicit layer plus `relative z-10` on the content is boring and works.
+   */
+  .buzz-depth-field {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  /*
+   * The light the glass refracts. Deep-blue depth layers from DIRECTION >
+   * Palette (--depth-1 / --depth-2), which the lock defines as canvas rather
+   * than decoration — so this stays inside the rule that chroma means agent
+   * presence. Once orbs are on the canvas, their glow lands on top of this and
+   * the glass gets its real source.
+   *
+   * Dark only. On the light theme there is no darkness for a glow to sit in,
+   * and the field would read as a stain.
+   */
+  .dark .buzz-depth-field {
+    background:
+      radial-gradient(
+        58% 52% at 16% 8%,
+        oklch(46% 0.095 263.3 / 0.85),
+        transparent 68%
+      ),
+      radial-gradient(
+        46% 42% at 88% 26%,
+        oklch(40% 0.082 263.7 / 0.7),
+        transparent 70%
+      ),
+      radial-gradient(
+        42% 38% at 62% 88%,
+        oklch(36% 0.075 263.7 / 0.55),
+        transparent 72%
+      );
+  }
+
+  .buzz-glass {
+    position: relative;
+    background: hsl(var(--card) / 0.55);
+    backdrop-filter: blur(24px) saturate(140%);
+    -webkit-backdrop-filter: blur(24px) saturate(140%);
+    border: 1px solid hsl(var(--foreground) / 0.08);
+  }
+
+  /*
+   * The lit upper edge. A masked gradient border rather than border-top, so
+   * the highlight follows the corner radius round instead of stopping at the
+   * corners the way a flat edge does.
+   */
+  .buzz-glass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    padding: 1px;
+    border-radius: inherit;
+    background: linear-gradient(
+      to bottom,
+      hsl(var(--foreground) / 0.22),
+      hsl(var(--foreground) / 0.04) 38%,
+      transparent 72%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  /* Hover lifts the edge toward the light rather than tinting the surface. */
+  .buzz-glass-interactive {
+    transition:
+      background-color var(--buzz-glass-duration, 220ms)
+      cubic-bezier(0.16, 1, 0.3, 1),
+      border-color var(--buzz-glass-duration, 220ms)
+      cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .buzz-glass-interactive:hover {
+    background: hsl(var(--card) / 0.68);
+    border-color: hsl(var(--foreground) / 0.14);
+  }
+
+  .buzz-glass-interactive:hover::before {
+    background: linear-gradient(
+      to bottom,
+      hsl(var(--foreground) / 0.34),
+      hsl(var(--foreground) / 0.06) 38%,
+      transparent 72%
+    );
+  }
+
+  /*
+   * No backdrop-filter: fall back to the opaque surface. DIRECTION is explicit
+   * that the fallback is opaque — a translucent panel with no blur behind it
+   * looks like a rendering fault rather than a plainer treatment.
+   */
+  @supports not (
+      (backdrop-filter: blur(1px)) or
+      (-webkit-backdrop-filter: blur(1px))
+    ) {
+    .buzz-glass,
+    .buzz-glass-interactive:hover {
+      background: hsl(var(--card));
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .buzz-glass,
+    .buzz-glass-interactive:hover {
+      background: hsl(var(--card));
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+}

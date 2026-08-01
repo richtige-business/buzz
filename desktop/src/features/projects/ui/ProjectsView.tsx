@@ -616,6 +616,10 @@ export function ProjectsView() {
         topChromeInset.divider,
       )}
     >
+      {/* The light the glass panels refract. Without something behind them the
+          cards are blurring flat darkness, which reads as plain grey
+          rectangles — the failure the reference scan showed on Revolut. */}
+      <div aria-hidden="true" className="buzz-depth-field" />
       {/* Scroll indicator painted over the scrollbar gutter; only visible
           while scrolling (native thumb is transparent). */}
       <div
@@ -644,7 +648,7 @@ export function ProjectsView() {
         projects={projects}
       />
       <div
-        className="buzz-content-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-scroll"
+        className="buzz-content-scrollbar relative z-10 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-scroll"
         onScroll={handleContentScroll}
       >
         <div className="px-4 pb-7 pt-7 sm:px-6 sm:pb-8 sm:pt-8">

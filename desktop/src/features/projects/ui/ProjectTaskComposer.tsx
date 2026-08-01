@@ -50,7 +50,7 @@ export function ProjectTaskComposer({
   };
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-card/40">
+    <div className="buzz-glass rounded-2xl border-0">
       <label className="sr-only" htmlFor="project-task-composer">
         {placeholder}
       </label>
