@@ -10,11 +10,19 @@ import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBa
 import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
+
+export type WorkspaceWidgetOption = {
+  id: string;
+  label: string;
+  hint: string;
+  active: boolean;
+  onToggle: () => void;
+};
 
 /**
  * Shared composition for the Home and Spaces dashboards.
@@ -39,7 +47,7 @@ export function WorkspaceDashboardLayout({
   orbTone: string;
   title: string;
   subtitle?: string;
-  widgetOptions: readonly { label: string; hint: string }[];
+  widgetOptions: readonly WorkspaceWidgetOption[];
 }) {
   const { pendingChat, activeApp } = useWorkspaceShell();
   const hasChat = pendingChat !== null;
@@ -64,7 +72,7 @@ export function WorkspaceDashboardLayout({
 
         <div
           className={cn(
-            "mx-auto flex w-full min-h-0 flex-1 flex-col pb-8",
+            "mx-auto flex w-full min-h-0 flex-1 flex-col pb-5",
             isWideSurface ? "max-w-none px-5" : "max-w-6xl px-8",
             hasChat ? "pt-3" : "pt-10",
           )}
@@ -77,32 +85,22 @@ export function WorkspaceDashboardLayout({
             <WorkspaceDashboardChat composer={composer} />
           ) : (
             <>
-              {/* Home carries a prompts row Spaces doesn't, so the two never sit
-                  at quite the same height — and on a short window, either can
-                  run taller than the surface. Both dashboards share this same
-                  region so both degrade the same way: it scrolls on its own,
-                  `min-h-full` + `justify-center` keeps the header/orb/cards
-                  centred exactly as before whenever there's room to spare, and
-                  the composer sits fixed below it, so it's never the thing that
-                  goes missing. */}
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className="flex min-h-full flex-col justify-center">
-                  <header className="text-center">
-                    <p className="text-2xs font-bold uppercase tracking-[0.16em] text-primary/70">
-                      {kicker}
+              <div className="flex min-h-0 flex-1 flex-col justify-center">
+                <header className="text-center">
+                  <p className="text-2xs font-bold uppercase tracking-[0.16em] text-primary/70">
+                    {kicker}
+                  </p>
+                  <h2 className="mt-3 font-serif text-4xl font-medium tracking-tight text-foreground">
+                    {title}
+                  </h2>
+                  {subtitle ? (
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      {subtitle}
                     </p>
-                    <h2 className="mt-3 font-serif text-4xl font-medium tracking-tight text-foreground">
-                      {title}
-                    </h2>
-                    {subtitle ? (
-                      <p className="mt-1.5 text-xs text-muted-foreground">
-                        {subtitle}
-                      </p>
-                    ) : null}
-                  </header>
+                  ) : null}
+                </header>
 
-                  {children}
-                </div>
+                {children}
               </div>
 
               <div className="shrink-0 pt-8">{composer}</div>
@@ -122,7 +120,8 @@ export function WorkspaceDashboardLayout({
  * obscured and the panel keeps a bounded, predictable width.
  */
 function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
-  const { pendingChat, endChat, activeApp } = useWorkspaceShell();
+  const { pendingChat, endChat, activeApp, isChatExpanded } =
+    useWorkspaceShell();
 
   React.useEffect(() => {
     if (!pendingChat) {
@@ -147,18 +146,19 @@ function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
     // motion) would leave the panel blank. The movement is carried by the orb
     // flying into the header instead, which starts from a visible state.
     //
-    // Wider than the composer below it, which keeps its own size: the panel is
-    // the thing being read and worked in, the input is just the input. With a
-    // connected app attached the cap comes off entirely and the two panes use
-    // the full surface. Applied without a transition on purpose: an interrupted
-    // width animation leaves the panel collapsed to a sliver.
+    // Matches the composer's own max-w-2xl exactly, so the panel and the input
+    // sitting below it read as one column, not two misaligned widths. A
+    // connected app or the panel's own expand toggle both drop the cap so the
+    // two panes — or the single expanded one — use the full surface. Applied
+    // without a transition on purpose: an interrupted width animation leaves
+    // the panel collapsed to a sliver.
     //
     // No frame of its own: the window and the app panel each carry their own
     // surface, and an outer border would box them together into one window.
     <div
       className={cn(
         "mx-auto flex min-h-0 w-full flex-1 flex-col",
-        activeApp ? "max-w-none" : "max-w-4xl",
+        activeApp || isChatExpanded ? "max-w-none" : "max-w-2xl",
       )}
       data-testid="workspace-chat-panel"
     >
@@ -175,7 +175,7 @@ function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
 function AddWidgetMenu({
   options,
 }: {
-  options: readonly { label: string; hint: string }[];
+  options: readonly WorkspaceWidgetOption[];
 }) {
   return (
     <DropdownMenu>
@@ -195,12 +195,22 @@ function AddWidgetMenu({
           Add to dashboard
         </DropdownMenuLabel>
         {options.map((option) => (
-          <DropdownMenuItem className="flex-col items-start" key={option.label}>
+          <DropdownMenuCheckboxItem
+            checked={option.active}
+            className="flex-col items-start"
+            data-testid={`workspace-widget-toggle-${option.id}`}
+            key={option.id}
+            // Toggling one widget shouldn't close the menu on the way to the
+            // next — a plain click-to-add would otherwise force a reopen per
+            // widget.
+            onSelect={(event) => event.preventDefault()}
+            onCheckedChange={option.onToggle}
+          >
             <span className="text-xs font-semibold">{option.label}</span>
             <span className="text-2xs text-muted-foreground">
               {option.hint}
             </span>
-          </DropdownMenuItem>
+          </DropdownMenuCheckboxItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>

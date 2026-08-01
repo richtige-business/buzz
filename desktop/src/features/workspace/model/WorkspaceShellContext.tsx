@@ -47,6 +47,16 @@ type WorkspaceShellValue = {
    */
   sendChatPrompt: (prompt: string) => void;
   endChat: () => void;
+  /**
+   * Whether the dashboard's chat panel has dropped its column width and taken
+   * over most of the surface, page-variant style. Lives here rather than as
+   * local state in the panel because the composer below it — a sibling built
+   * by the dashboard, not a child of the panel — has to widen in step, and a
+   * shared value is the only way both agree without one reaching into the
+   * other's props.
+   */
+  isChatExpanded: boolean;
+  toggleChatExpanded: () => void;
 };
 
 export type PendingChat = { id: string; prompts: readonly string[] };
@@ -72,6 +82,7 @@ export function WorkspaceShellProvider({
   const [pendingChat, setPendingChat] = React.useState<PendingChat | null>(
     null,
   );
+  const [isChatExpanded, setIsChatExpanded] = React.useState(false);
 
   // Mock for now: the prompt becomes the conversation's opening message and the
   // agent replies from a fixture. Wiring this to a real run is the next step.
@@ -92,12 +103,17 @@ export function WorkspaceShellProvider({
     );
   }, []);
 
-  // The connected app belongs to the conversation it was opened beside, so it
-  // closes with it. Left standing, it would silently widen the next chat that
-  // opens from the composer.
+  // The connected app and the expanded width both belong to the conversation
+  // they were set on, so they close with it. Left standing, either would
+  // silently carry over onto the next chat that opens from the composer.
   const endChat = React.useCallback(() => {
     setPendingChat(null);
     setActiveApp(null);
+    setIsChatExpanded(false);
+  }, []);
+
+  const toggleChatExpanded = React.useCallback(() => {
+    setIsChatExpanded((expanded) => !expanded);
   }, []);
 
   // Switching scope re-defaults the resource lens: Spaces shows Spaces-only,
@@ -125,6 +141,8 @@ export function WorkspaceShellProvider({
       startChat,
       sendChatPrompt,
       endChat,
+      isChatExpanded,
+      toggleChatExpanded,
     }),
     [
       area,
@@ -138,6 +156,8 @@ export function WorkspaceShellProvider({
       startChat,
       sendChatPrompt,
       endChat,
+      isChatExpanded,
+      toggleChatExpanded,
     ],
   );
 

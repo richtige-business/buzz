@@ -1,3 +1,4 @@
+import * as React from "react";
 import { AlertTriangle, Bot, Hash, Layers, Users, Zap } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
@@ -12,11 +13,108 @@ import {
 } from "@/features/workspace/ui/dashboard/WorkspaceDashboardLayout";
 import { WorkspaceOrbSlot } from "@/features/workspace/ui/dashboard/WorkspaceHeroOrbLayer";
 
-const WIDGET_OPTIONS = [
-  { label: "Space analytics", hint: "Activity across spaces" },
-  { label: "Council activity", hint: "Runs and decisions" },
-  { label: "Automations", hint: "Scheduled and active" },
-  { label: "Channel pulse", hint: "Unread and trending" },
+/**
+ * The dashboard's widgets, off by default — none of them clutter the surface
+ * until picked from "Add widget". `left`/`right` is which orbit-flanking
+ * column a widget lands in when active, so the arrangement stays stable
+ * regardless of which subset is on.
+ */
+const WIDGETS = [
+  {
+    id: "council-insight",
+    label: "Council insight",
+    hint: "Runs and decisions",
+    column: "left",
+    render: () => (
+      <WorkspaceInsightCard
+        body="Five agents agree on the Home → Spaces model. One naming conflict remains unresolved."
+        eyebrow="Council insight"
+        footer={
+          <>
+            <span>3 agents contributed</span>
+            <b className="ml-auto font-semibold text-foreground">
+              Open council →
+            </b>
+          </>
+        }
+        headline="Product Strategy needs your decision"
+        icon={Users}
+        key="council-insight"
+      />
+    ),
+  },
+  {
+    id: "needs-attention",
+    label: "Needs attention",
+    hint: "Actions awaiting review",
+    column: "left",
+    render: () => (
+      <WorkspaceInsightCard
+        body="Three external agent actions and four outbound drafts are paused for your review."
+        eyebrow="Needs attention"
+        footer={
+          <>
+            <span>Oldest waiting 42 min</span>
+            <b className="ml-auto font-semibold text-foreground">
+              Review 7 →
+            </b>
+          </>
+        }
+        headline="Seven actions await approval"
+        icon={AlertTriangle}
+        key="needs-attention"
+        tone="amber"
+      />
+    ),
+  },
+  {
+    id: "channel-pulse",
+    label: "Channel pulse",
+    hint: "Unread and trending",
+    column: "right",
+    render: () => (
+      <WorkspaceInsightCard
+        body="Twenty-four new messages produced three accepted UI decisions and one open review."
+        eyebrow="Channel pulse"
+        footer={
+          <>
+            <span>8 people · 4 agents active</span>
+            <b className="ml-auto font-semibold text-foreground">
+              View channel →
+            </b>
+          </>
+        }
+        headline="#design is converging quickly"
+        icon={Hash}
+        key="channel-pulse"
+        tone="sky"
+      />
+    ),
+  },
+  {
+    id: "automation-health",
+    label: "Automation health",
+    hint: "Scheduled and active",
+    column: "right",
+    render: () => (
+      <WorkspaceInsightCard
+        body="The next run prepares tomorrow morning's cross-space briefing in 18 minutes."
+        eyebrow="Automation health"
+        footer={
+          <>
+            <span>98.4% success this week</span>
+            <b className="ml-auto font-semibold text-foreground">
+              View runs →
+            </b>
+          </>
+        }
+        headline="All twelve workflows are healthy"
+        icon={Zap}
+        key="automation-health"
+        tone="emerald"
+      />
+    ),
+  },
 ] as const;
 
 const COMPOSER_TOOLS = [
@@ -55,13 +153,28 @@ function orbitSlots(count: number): readonly (typeof ORBIT)[number][] {
  * No Chat/Canvas switch here either.
  */
 export function SpacesDashboard() {
-  const { activeAgentId, pendingChat, sendChatPrompt } = useWorkspaceShell();
+  const { activeAgentId, pendingChat, sendChatPrompt, isChatExpanded } =
+    useWorkspaceShell();
   const { agents, conductor } = useWorkspaceAgents();
 
   const tone = conductor?.tone ?? CONDUCTOR_TONE;
   const specialists = agents.filter((agent) => !agent.conductor);
   const isLensed = conductor != null && activeAgentId !== conductor.id;
   const lensedAgent = agents.find((agent) => agent.id === activeAgentId);
+
+  // Empty by default — a widget only shows up once picked from "Add widget".
+  const [activeWidgetIds, setActiveWidgetIds] = React.useState<
+    readonly string[]
+  >([]);
+  const toggleWidget = (id: string) =>
+    setActiveWidgetIds((current) =>
+      current.includes(id)
+        ? current.filter((entry) => entry !== id)
+        : [...current, id],
+    );
+  const activeWidgets = WIDGETS.filter((widget) =>
+    activeWidgetIds.includes(widget.id),
+  );
 
   return (
     <WorkspaceDashboardLayout
@@ -74,6 +187,7 @@ export function SpacesDashboard() {
               : "Ask across your spaces, start a council, or brief your active agents…"
           }
           tools={COMPOSER_TOOLS}
+          wide={Boolean(pendingChat) && isChatExpanded}
         />
       }
       kicker="Spaces dashboard"
@@ -84,39 +198,19 @@ export function SpacesDashboard() {
           : "Agents, councils and conversations working across your spaces."
       }
       title="Your active intelligence network"
-      widgetOptions={WIDGET_OPTIONS}
+      widgetOptions={WIDGETS.map((widget) => ({
+        id: widget.id,
+        label: widget.label,
+        hint: widget.hint,
+        active: activeWidgetIds.includes(widget.id),
+        onToggle: () => toggleWidget(widget.id),
+      }))}
     >
       <div className="mt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-6">
         <div className="flex flex-col gap-3">
-          <WorkspaceInsightCard
-            body="Five agents agree on the Home → Spaces model. One naming conflict remains unresolved."
-            eyebrow="Council insight"
-            footer={
-              <>
-                <span>3 agents contributed</span>
-                <b className="ml-auto font-semibold text-foreground">
-                  Open council →
-                </b>
-              </>
-            }
-            headline="Product Strategy needs your decision"
-            icon={Users}
-          />
-          <WorkspaceInsightCard
-            body="Three external agent actions and four outbound drafts are paused for your review."
-            eyebrow="Needs attention"
-            footer={
-              <>
-                <span>Oldest waiting 42 min</span>
-                <b className="ml-auto font-semibold text-foreground">
-                  Review 7 →
-                </b>
-              </>
-            }
-            headline="Seven actions await approval"
-            icon={AlertTriangle}
-            tone="amber"
-          />
+          {activeWidgets
+            .filter((widget) => widget.column === "left")
+            .map((widget) => widget.render())}
         </div>
 
         <div
@@ -157,36 +251,9 @@ export function SpacesDashboard() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <WorkspaceInsightCard
-            body="Twenty-four new messages produced three accepted UI decisions and one open review."
-            eyebrow="Channel pulse"
-            footer={
-              <>
-                <span>8 people · 4 agents active</span>
-                <b className="ml-auto font-semibold text-foreground">
-                  View channel →
-                </b>
-              </>
-            }
-            headline="#design is converging quickly"
-            icon={Hash}
-            tone="sky"
-          />
-          <WorkspaceInsightCard
-            body="The next run prepares tomorrow morning's cross-space briefing in 18 minutes."
-            eyebrow="Automation health"
-            footer={
-              <>
-                <span>98.4% success this week</span>
-                <b className="ml-auto font-semibold text-foreground">
-                  View runs →
-                </b>
-              </>
-            }
-            headline="All twelve workflows are healthy"
-            icon={Zap}
-            tone="emerald"
-          />
+          {activeWidgets
+            .filter((widget) => widget.column === "right")
+            .map((widget) => widget.render())}
         </div>
       </div>
     </WorkspaceDashboardLayout>

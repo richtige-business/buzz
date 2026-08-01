@@ -21,6 +21,7 @@ export function WorkspaceComposer({
   placeholder,
   testId = "workspace-composer-input",
   tools,
+  wide = false,
 }: {
   className?: string;
   onSubmit?: (value: string) => void;
@@ -30,6 +31,13 @@ export function WorkspaceComposer({
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }[];
+  /**
+   * Matches the chat panel's expanded width. A single ternary, not an extra
+   * class layered alongside `max-w-2xl`: Tailwind orders utilities by its own
+   * scale, not by where they appear in the class string, so two `max-w-*`
+   * classes on one element don't reliably let the later one win.
+   */
+  wide?: boolean;
 }) {
   const [value, setValue] = React.useState("");
 
@@ -43,7 +51,13 @@ export function WorkspaceComposer({
   };
 
   return (
-    <div className={cn("mx-auto w-full max-w-2xl", className)}>
+    <div
+      className={cn(
+        "mx-auto w-full",
+        wide ? "max-w-none" : "max-w-2xl",
+        className,
+      )}
+    >
       <div className="overflow-hidden rounded-2xl border border-border bg-background shadow-lg">
         <textarea
           className="block h-12 w-full resize-none bg-transparent px-4 pt-3.5 text-xs text-foreground outline-hidden placeholder:text-muted-foreground"

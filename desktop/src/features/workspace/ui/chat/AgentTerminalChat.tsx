@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FileText, PenLine, Search } from "lucide-react";
+import { FileText, Maximize2, Minimize2, PenLine, Search } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
@@ -18,7 +18,10 @@ import { WorkspaceOrbSlot } from "@/features/workspace/ui/dashboard/WorkspaceHer
 import { WorkspaceAppPanel } from "@/features/workspace/ui/WorkspaceAppPanel";
 import { WorkspaceCanvasBody } from "@/features/workspace/ui/WorkspaceCanvas";
 import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
-import { WorkspaceWindowActions } from "@/features/workspace/ui/conversation/WorkspaceWindowActions";
+import {
+  WorkspaceWindowAction,
+  WorkspaceWindowActions,
+} from "@/features/workspace/ui/conversation/WorkspaceWindowActions";
 
 /**
  * The personal agent conversation, built from the terminal node-view design
@@ -108,6 +111,17 @@ export function AgentTerminalChat({
                   that lead nowhere would only be decoration. The identity sits
                   flush left instead. */}
               <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-4">
+                {/* Only the dashboard's overlay panel needs to grow — the page
+                    route already fills the surface on its own, so toggling
+                    there would have nothing to do. */}
+                {isOverlay && shell ? (
+                  <WorkspaceWindowAction
+                    icon={shell.isChatExpanded ? Minimize2 : Maximize2}
+                    isActive={shell.isChatExpanded}
+                    label={shell.isChatExpanded ? "Collapse" : "Expand"}
+                    onSelect={shell.toggleChatExpanded}
+                  />
+                ) : null}
                 {/* In overlay mode this is the landing slot for the orb flying
                     in from the dashboard; otherwise the chat draws its own. */}
                 {isOverlay ? (
