@@ -5,14 +5,14 @@
 
 use buzz_core::{
     kind::{
-        KIND_AGENT_OBSERVER_FRAME, KIND_APPROVAL_DENY, KIND_APPROVAL_GRANT, KIND_DELETION,
-        KIND_DM_ADD_MEMBER, KIND_DM_OPEN, KIND_EMOJI_SET, KIND_GIT_ISSUE, KIND_GIT_PATCH,
-        KIND_GIT_PR_UPDATE, KIND_GIT_PULL_REQUEST, KIND_GIT_REPO_ANNOUNCEMENT,
-        KIND_GIT_STATUS_CLOSED, KIND_GIT_STATUS_DRAFT, KIND_GIT_STATUS_MERGED,
-        KIND_GIT_STATUS_OPEN, KIND_IA_ARCHIVE_REQUEST, KIND_IA_UNARCHIVE_REQUEST,
-        KIND_MODERATION_BAN, KIND_MODERATION_RESOLVE_REPORT, KIND_MODERATION_TIMEOUT,
-        KIND_MODERATION_UNBAN, KIND_MODERATION_UNTIMEOUT, KIND_PRESENCE_UPDATE, KIND_USER_STATUS,
-        KIND_WORKFLOW_DEF, KIND_WORKFLOW_TRIGGER,
+        KIND_AGENT_OBSERVER_FRAME, KIND_AGENT_TOOL_ACTIVITY, KIND_APPROVAL_DENY,
+        KIND_APPROVAL_GRANT, KIND_DELETION, KIND_DM_ADD_MEMBER, KIND_DM_OPEN, KIND_EMOJI_SET,
+        KIND_GIT_ISSUE, KIND_GIT_PATCH, KIND_GIT_PR_UPDATE, KIND_GIT_PULL_REQUEST,
+        KIND_GIT_REPO_ANNOUNCEMENT, KIND_GIT_STATUS_CLOSED, KIND_GIT_STATUS_DRAFT,
+        KIND_GIT_STATUS_MERGED, KIND_GIT_STATUS_OPEN, KIND_IA_ARCHIVE_REQUEST,
+        KIND_IA_UNARCHIVE_REQUEST, KIND_MODERATION_BAN, KIND_MODERATION_RESOLVE_REPORT,
+        KIND_MODERATION_TIMEOUT, KIND_MODERATION_UNBAN, KIND_MODERATION_UNTIMEOUT,
+        KIND_PRESENCE_UPDATE, KIND_USER_STATUS, KIND_WORKFLOW_DEF, KIND_WORKFLOW_TRIGGER,
     },
     observer::{
         content_looks_like_nip44, OBSERVER_AGENT_TAG, OBSERVER_FRAME_CONTROL, OBSERVER_FRAME_TAG,
@@ -272,6 +272,25 @@ pub fn build_agent_observer_frame(
         encrypted_content,
     )
     .tags(tags))
+}
+
+/// Build a durable, channel-scoped summary for a completed agent tool call.
+///
+/// `activity` is already redacted by [`buzz_core::agent_tool_activity`]; raw
+/// observer frames must continue through the encrypted ephemeral path.
+pub fn build_agent_tool_activity(
+    channel_id: Uuid,
+    activity: &buzz_core::agent_tool_activity::AgentToolActivity,
+) -> Result<EventBuilder, SdkError> {
+    let content = serde_json::to_string(activity).map_err(|error| {
+        SdkError::InvalidInput(format!("tool activity serialization failed: {error}"))
+    })?;
+    check_content(&content, 8 * 1024)?;
+    let tags = vec![
+        tag(&["h", &channel_id.to_string()])?,
+        tag(&["tool_call", &activity.tool_call_id])?,
+    ];
+    Ok(EventBuilder::new(Kind::Custom(KIND_AGENT_TOOL_ACTIVITY as u16), content).tags(tags))
 }
 
 /// Build a forum post thread root (kind 45001).
@@ -1952,6 +1971,23 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, SdkError::InvalidInput(_)));
+    }
+
+    #[test]
+    fn agent_tool_activity_is_channel_scoped_and_durable() {
+        let channel_id = uuid();
+        let activity = buzz_core::agent_tool_activity::AgentToolActivity::new(
+            "tool-1",
+            "Read file",
+            "completed",
+            "done",
+        );
+        let event = sign(build_agent_tool_activity(channel_id, &activity).unwrap());
+
+        assert_eq!(event.kind.as_u16(), 44201);
+        assert!(has_tag(&event, "h", &channel_id.to_string()));
+        assert!(has_tag(&event, "tool_call", "tool-1"));
+        assert!(event.content.contains("Read file"));
     }
 
     #[test]
