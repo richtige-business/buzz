@@ -209,6 +209,17 @@ pub fn remove_doc(conn: &Connection, rel_path: &str) -> Result<Option<DocId>, Va
     Ok(Some(id))
 }
 
+/// One folder as `refresh_brain_kinds` reads it:
+/// `(id, rel_path, name, previous brain_kind, anchor doc id, anchor title)`.
+type FolderRow = (
+    FolderId,
+    String,
+    String,
+    String,
+    Option<DocId>,
+    Option<String>,
+);
+
 /// Recompute every folder's brain kind, title, and anchor. Cheap: one pass
 /// over `folder` joined to its anchor candidates, no document bytes involved.
 pub fn refresh_brain_kinds(conn: &Connection) -> Result<Vec<FolderId>, VaultError> {
@@ -218,14 +229,7 @@ pub fn refresh_brain_kinds(conn: &Connection) -> Result<Vec<FolderId>, VaultErro
                 (SELECT d.title FROM doc d WHERE d.folder_id = f.id AND d.is_anchor = 1 LIMIT 1)
          FROM folder f",
     )?;
-    let rows: Vec<(
-        FolderId,
-        String,
-        String,
-        String,
-        Option<DocId>,
-        Option<String>,
-    )> = stmt
+    let rows: Vec<FolderRow> = stmt
         .query_map([], |r| {
             Ok((
                 r.get(0)?,

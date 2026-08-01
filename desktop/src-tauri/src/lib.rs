@@ -360,6 +360,7 @@ pub fn run() {
         .manage(BuilderlabLogin::default())
         .manage(commands::pairing::PairingHandle::new())
         .manage(CortexWatcher::default())
+        .manage(crate::cortex_vault::api::VaultHandle::default())
         .setup(move |app| {
             let app_handle = app.handle().clone();
 
@@ -743,6 +744,13 @@ pub fn run() {
             trash_cortex_folder,
             read_relay_brain,
             watch_cortex,
+            crate::cortex_vault::api::cortex_open_vault,
+            crate::cortex_vault::api::cortex_tree,
+            crate::cortex_vault::api::cortex_doc_meta,
+            crate::cortex_vault::api::cortex_doc_content,
+            crate::cortex_vault::api::cortex_backlinks,
+            crate::cortex_vault::api::cortex_resolve_link,
+            crate::cortex_vault::api::cortex_close_vault,
             get_feed,
             search_messages,
             send_channel_message,

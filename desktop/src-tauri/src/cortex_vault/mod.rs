@@ -4,16 +4,13 @@
 //! mirror of its metadata beside it so the UI can ask small questions
 //! instead of reloading the corpus.
 
-// The module is built bottom-up: parser, schema, index, scanner, then the
-// Tauri surface that consumes them. Until `api` lands, the lower layers have
-// no non-test caller. Remove this once the commands are registered.
-#![allow(dead_code)]
-
+pub mod api;
 pub mod index;
 pub mod parser;
 pub mod queries;
 pub mod scanner;
 pub mod schema;
+pub mod watcher;
 
 #[cfg(test)]
 mod index_tests;
