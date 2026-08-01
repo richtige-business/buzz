@@ -46,7 +46,7 @@ export function ProjectsHeaderBar({
 
   return (
     <header className="mb-8 flex flex-wrap items-center justify-between gap-3">
-      <h1 className="font-display text-4xl text-foreground tracking-tight">
+      <h1 className="font-serif text-3xl text-foreground tracking-tight">
         Projects
       </h1>
 
@@ -84,15 +84,15 @@ export function ProjectsHeaderBar({
 
         <label className="relative flex items-center">
           <span className="sr-only">Sort projects</span>
-          <span className="pointer-events-none absolute left-4 flex items-center gap-1 text-muted-foreground text-sm">
+          <span className="pointer-events-none absolute left-3 flex items-center gap-1 text-muted-foreground text-sm">
             Sort by
             <span className="text-foreground">{activeSortLabel}</span>
             <ChevronDown className="size-3" />
           </span>
           <select
-            className="h-9 rounded-full bg-transparent pr-3 pl-4 text-sm text-transparent outline-none hover:bg-muted/40 focus:ring-1 focus:ring-ring"
+            className="h-9 cursor-pointer appearance-none rounded-full border-0 bg-transparent px-3 text-sm text-transparent outline-none focus-visible:ring-1 focus-visible:ring-ring"
             onChange={(event) => onSortChange(event.target.value)}
-            style={{ width: `${activeSortLabel.length * 0.55 + 7}rem` }}
+            style={{ width: `${activeSortLabel.length * 0.5 + 6}rem` }}
             value={sort}
           >
             {sortOptions.map((option) => (
