@@ -567,14 +567,34 @@ export function ProjectsView() {
     />
   );
 
-  // Render the header even with no projects — the empty state used to return
-  // early, which left a fresh install with no way to create its first project.
+  // Mounted by BOTH branches below. The empty state returns early, so a dialog
+  // rendered only in the main branch is absent exactly when there are no
+  // projects — which is the one moment someone needs to create one. The header
+  // was hoisted into the empty state for that reason and this dialog was left
+  // behind, so "New project" set its state and opened nothing at all.
+  const createProjectDialog = (
+    <CreateProjectDialog
+      isCreating={createProjectMutation.isPending}
+      onCreate={async (input) => {
+        const project = await createProjectMutation.mutateAsync(input);
+        toast.success(`Project "${project.name}" created.`);
+        // Land on the list that actually shows the new project — the
+        // Overview only surfaces the top few most-active repositories.
+        handleRepositoryScopeChange("all");
+        handleFilterChange("repositories");
+      }}
+      onOpenChange={setCreateProjectOpen}
+      open={createProjectOpen}
+    />
+  );
+
   if (projects.length === 0) {
     return (
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-7 sm:px-6 sm:pt-8">
+        {createProjectDialog}
         <div className="mx-auto w-full max-w-6xl">
           {projectsHeader}
-          <EmptyState />
+          <EmptyState onCreateProject={() => setCreateProjectOpen(true)} />
         </div>
       </div>
     );
@@ -603,19 +623,7 @@ export function ProjectsView() {
         className="pointer-events-none absolute right-[3px] top-0 z-50 w-1 rounded-full bg-border/80 opacity-0 transition-opacity duration-200"
         ref={scrollIndicatorRef}
       />
-      <CreateProjectDialog
-        isCreating={createProjectMutation.isPending}
-        onCreate={async (input) => {
-          const project = await createProjectMutation.mutateAsync(input);
-          toast.success(`Project "${project.name}" created.`);
-          // Land on the list that actually shows the new project — the
-          // Overview only surfaces the top few most-active repositories.
-          handleRepositoryScopeChange("all");
-          handleFilterChange("repositories");
-        }}
-        onOpenChange={setCreateProjectOpen}
-        open={createProjectOpen}
-      />
+      {createProjectDialog}
       {createPullRequestOpen ? (
         <CreatePullRequestDialog
           onCreated={async (createdProject, pullRequestId) => {

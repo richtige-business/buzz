@@ -23,6 +23,7 @@ import {
   PROJECT_LIST_ROW_TRAILING_CLASS,
 } from "@/features/projects/ui/projectListRowStyles";
 import { cn } from "@/shared/lib/cn";
+import { Button } from "@/shared/ui/button";
 import { normalizePubkey } from "@/shared/lib/pubkey";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { UserAvatar } from "@/shared/ui/UserAvatar";
@@ -241,16 +242,34 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
-export function EmptyState() {
+/**
+ * First-run state. It carries the create action itself rather than pointing at
+ * the header button: this is the whole screen at that moment, and a screen
+ * whose only message is "nothing here" with no way forward is a dead end.
+ */
+export function EmptyState({
+  onCreateProject,
+}: {
+  onCreateProject?: () => void;
+}) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-16 text-center">
       <FolderGit2 className="h-10 w-10 text-muted-foreground/40" />
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">No projects yet</p>
         <p className="text-sm text-muted-foreground">
-          Projects published to this relay will appear here.
+          Create your first project, or publish one to this relay.
         </p>
       </div>
+      {onCreateProject ? (
+        <Button
+          className="h-9 rounded-full px-5 text-sm"
+          onClick={onCreateProject}
+          type="button"
+        >
+          New project
+        </Button>
+      ) : null}
     </div>
   );
 }
