@@ -9,9 +9,12 @@
 // no non-test caller. Remove this once the commands are registered.
 #![allow(dead_code)]
 
+pub mod index;
 pub mod parser;
 pub mod schema;
 
+#[cfg(test)]
+mod index_tests;
 #[cfg(test)]
 mod parser_tests;
 #[cfg(test)]
