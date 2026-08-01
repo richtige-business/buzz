@@ -447,10 +447,6 @@ export function ProjectsView() {
     );
   }
 
-  if (projects.length === 0) {
-    return <EmptyState />;
-  }
-
   const repositoryItems =
     visibleProjects.length === 0 ? (
       <EmptyFilteredState />
@@ -580,6 +576,19 @@ export function ProjectsView() {
       ]}
     />
   );
+
+  // Render the header even with no projects — the empty state used to return
+  // early, which left a fresh install with no way to create its first project.
+  if (projects.length === 0) {
+    return (
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-7 sm:px-6 sm:pt-8">
+        <div className="mx-auto w-full max-w-6xl">
+          {projectsHeader}
+          <EmptyState />
+        </div>
+      </div>
+    );
+  }
 
   const projectsNavigation = (
     <div className="flex h-[3.25rem] min-w-0 items-center">
