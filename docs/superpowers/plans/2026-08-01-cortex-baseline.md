@@ -14,7 +14,9 @@ before the rebuild, so the improvement can be checked rather than asserted.
 
 `importPersonalCortex` reads the whole vault on load *and* on every filesystem
 watch event, then re-projects the entire corpus. The floor for that, measured
-with `desktop/scripts/cortex-baseline.mjs` over three runs:
+with `desktop/scripts/cortex-baseline.mjs`.
+
+**First measurement, taken with 200 MB free on a 228 GB volume:**
 
 | Run | Full vault walk + read |
 |---|---|
@@ -22,39 +24,33 @@ with `desktop/scripts/cortex-baseline.mjs` over three runs:
 | 2 | 2,784 ms |
 | 3 | 2,447 ms |
 
-Split out (single run, sequential reads):
+Split out: directory walk 1,048 ms, reading 622 files 4,282 ms — roughly
+4–7 ms per file for files averaging 6 KB.
 
-| Phase | Time |
+**Second measurement, after freeing 27 GB of Rust build output:**
+
+| Run | Full vault walk + read |
 |---|---|
-| Directory walk alone | 1,048 ms |
-| Reading 622 files | 4,282 ms |
+| 1 | 63 ms |
+| 2 | 24 ms |
+| 3 | 24 ms |
 
-That is roughly **4–7 ms per file** — one to two orders of magnitude slower
-than a healthy local disk should manage for files averaging 6 KB. See the
-confound below.
+## The disk was the multiplier, not the architecture
 
-These numbers are the floor *before* markdown parsing, corpus projection,
-graph layout, and React rendering, all of which run on top of them for every
-single keystroke in a watched file.
+A hundredfold difference, from freeing space alone. This is the single most
+important number in this document, and it revises the problem statement:
 
-## Confounding factor: the disk is full
+- **Vault I/O is not the bottleneck.** 24 ms to read the entire vault means the
+  re-read-everything design, while still wasteful, is not what makes the screen
+  feel slow. The original 2.4–4.0 s figure was an artefact of a full APFS
+  volume.
+- **The other three causes stand and are now the whole story:** one corpus
+  object in React state invalidating every downstream `useMemo`; 600+ graph
+  nodes rendered as DOM by `@xyflow/react` with no virtualization; full
+  document text held in memory twice per file.
 
-```
-/dev/disk3s5   228Gi   184Gi   200Mi   100%   /System/Volumes/Data
-```
-
-**200 MB free on a 228 GB volume.** A nearly-full APFS volume degrades both
-read and write throughput badly, and it is very likely inflating every number
-above. Any measurement taken in this state is an upper bound, not a clean
-baseline.
-
-Consequences:
-
-1. The per-file read cost above cannot be attributed to the architecture alone.
-   The re-read-everything design is still the primary problem — it is what
-   makes per-file cost matter at all — but the multiplier is environmental.
-2. A Rust build of the desktop crate cannot run until space is freed, so the
-   vault core cannot be compiled or tested on this machine right now.
+Keep the volume above roughly 10% free. Rust build output regrows to tens of
+gigabytes; `cargo clean` is the cheap remedy.
 
 ## Not yet measured
 
