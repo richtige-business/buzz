@@ -484,6 +484,12 @@ pub const KIND_MEMBER_REMOVED_NOTIFICATION: u32 = 44101;
 /// See `docs/nips/NIP-AM.md`.
 pub const KIND_AGENT_TURN_METRIC: u32 = 44200;
 
+/// Durable, channel-scoped summary of one completed agent tool call.
+///
+/// The payload is a redacted display summary, never the raw observer frame.
+/// It carries an `h` tag and is readable to normal channel members.
+pub const KIND_AGENT_TOOL_ACTIVITY: u32 = 44201;
+
 // Forum / social (45000–45999)
 // V1 used addressable range (30001–30003) — wrong.
 /// A forum post (thread root).
@@ -654,6 +660,7 @@ pub const ALL_KINDS: &[u32] = &[
     KIND_MEMBER_ADDED_NOTIFICATION,
     KIND_MEMBER_REMOVED_NOTIFICATION,
     KIND_AGENT_TURN_METRIC,
+    KIND_AGENT_TOOL_ACTIVITY,
     KIND_WORKFLOW_DEF,
     KIND_LONG_FORM,
     KIND_USER_STATUS,
@@ -810,6 +817,10 @@ const _: () = assert!(!is_ephemeral(KIND_AGENT_TURN_METRIC));
 const _: () = assert!(!is_replaceable(KIND_AGENT_TURN_METRIC));
 const _: () = assert!(!is_parameterized_replaceable(KIND_AGENT_TURN_METRIC));
 const _: () = assert!(KIND_AGENT_TURN_METRIC <= u16::MAX as u32);
+const _: () = assert!(!is_ephemeral(KIND_AGENT_TOOL_ACTIVITY));
+const _: () = assert!(!is_replaceable(KIND_AGENT_TOOL_ACTIVITY));
+const _: () = assert!(!is_parameterized_replaceable(KIND_AGENT_TOOL_ACTIVITY));
+const _: () = assert!(KIND_AGENT_TOOL_ACTIVITY <= u16::MAX as u32);
 // Moderation kinds fit u16 and are neither replaceable nor ephemeral:
 // 1984 is a regular event (persisted to the queue, never fanned out);
 // 9040–9044 are direct commands (executed, never stored).
@@ -823,6 +834,13 @@ const _: () = assert!(!is_moderation_command_kind(KIND_REPORT));
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_tool_activity_is_a_durable_regular_event() {
+        assert_eq!(KIND_AGENT_TOOL_ACTIVITY, 44201);
+        assert!(!is_ephemeral(KIND_AGENT_TOOL_ACTIVITY));
+        assert!(!is_replaceable(KIND_AGENT_TOOL_ACTIVITY));
+    }
 
     #[test]
     fn no_duplicate_kind_values() {
