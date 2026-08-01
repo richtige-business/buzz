@@ -24,7 +24,7 @@ export function WorkspaceComposer({
   wide = false,
 }: {
   className?: string;
-  onSubmit?: (value: string) => void;
+  onSubmit?: (value: string) => boolean | void | Promise<boolean | void>;
   placeholder: string;
   testId?: string;
   tools: readonly {
@@ -40,14 +40,25 @@ export function WorkspaceComposer({
   wide?: boolean;
 }) {
   const [value, setValue] = React.useState("");
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
 
-  const submit = () => {
+  const submit = async () => {
     const trimmed = value.trim();
-    if (!trimmed) {
+    if (!trimmed || isSubmitting) {
       return;
     }
-    onSubmit?.(trimmed);
-    setValue("");
+    setIsSubmitting(true);
+    try {
+      const result = await onSubmit?.(trimmed);
+      if (shouldClearComposer(result)) {
+        setValue("");
+      }
+    } catch {
+      // The caller owns the visible error state; retaining the draft makes a
+      // failed channel/agent setup safely retryable.
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -66,7 +77,7 @@ export function WorkspaceComposer({
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
-              submit();
+              void submit();
             }
           }}
           placeholder={placeholder}
@@ -91,7 +102,8 @@ export function WorkspaceComposer({
             aria-label="Send"
             className="ml-auto grid size-7 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90"
             data-testid="workspace-composer-send"
-            onClick={submit}
+            disabled={isSubmitting}
+            onClick={() => void submit()}
             type="button"
           >
             <ArrowUp className="size-3.5" />
@@ -113,6 +125,11 @@ export function WorkspaceComposer({
       </div>
     </div>
   );
+}
+
+/** `false` is the explicit keep-draft signal from an async controller. */
+export function shouldClearComposer(result: boolean | void): boolean {
+  return result !== false;
 }
 
 export const HOME_COMPOSER_TOOLS = [
