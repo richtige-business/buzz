@@ -1,0 +1,262 @@
+diff --git a/desktop/src/features/brain/lib/buildBrainGraph.ts b/desktop/src/features/brain/lib/buildBrainGraph.ts
+index fefdc2cc..3678e2dd 100644
+--- a/desktop/src/features/brain/lib/buildBrainGraph.ts
++++ b/desktop/src/features/brain/lib/buildBrainGraph.ts
+@@ -1,39 +1,46 @@
+ /**
+- * The Brain view data pipeline: local Cortex → faceted graph → laid-out graph.
++ * The Brain view data pipeline: composed Cortex → faceted graph → laid-out graph.
+  *
+- * Dual-source (local + relay) is the target; this is the local half. The relay
+- * half merges additional nodes here later without changing the render layer.
++ * Source adapters preserve the legacy local + relay loading path while the graph
++ * itself derives only from the supplied Cortex corpus.
+  */
+ 
+ import {
+   type CortexFile,
+   type Graph,
+   type LayoutResult,
+   cortexToFacetNodes,
+   derive,
+   layout,
+ } from "@/features/brain/engine";
+ import { getCortexPath } from "./cortexPath.ts";
+ import { mergeCortexFiles } from "./mergeCortexFiles.ts";
+ import { readCortex, readRelayBrain } from "./readCortex.ts";
+ 
+ export interface BrainGraph {
+   graph: Graph;
+   layout: LayoutResult;
+ }
+ 
++/** Derive the laid-out graph from an already composed Cortex corpus. */
++export function buildBrainGraph(corpus: readonly CortexFile[]): BrainGraph {
++  const graph = derive(cortexToFacetNodes(corpus));
++  return { graph, layout: layout(graph) };
++}
++
+ /**
+- * Dual-source load: read the local vault at `path` AND brain notes from the relay,
+- * merge them (local wins), then derive the laid-out facet graph. The relay half is
+- * best-effort — a relay error falls back to local-only so the view works offline.
++ * Derive a graph from a composed corpus, or load the legacy local and relay
++ * sources through their adapter. The relay half is best-effort, so a relay error
++ * falls back to local-only and the view works offline.
+  */
+ export async function loadBrainGraph(
+-  path: string = getCortexPath(),
++  corpusOrPath: readonly CortexFile[] | string = getCortexPath(),
+ ): Promise<BrainGraph> {
++  if (typeof corpusOrPath !== "string") return buildBrainGraph(corpusOrPath);
++
+   const [local, relay] = await Promise.all([
+-    readCortex(path),
++    readCortex(corpusOrPath),
+     readRelayBrain().catch(() => [] as CortexFile[]),
+   ]);
+-  const graph = derive(cortexToFacetNodes(mergeCortexFiles(local, relay)));
+-  return { graph, layout: layout(graph) };
++  return buildBrainGraph(mergeCortexFiles(local, relay));
+ }
+diff --git a/desktop/src/features/brain/lib/cortexComposition.test.mjs b/desktop/src/features/brain/lib/cortexComposition.test.mjs
+new file mode 100644
+index 00000000..60b58ab9
+--- /dev/null
++++ b/desktop/src/features/brain/lib/cortexComposition.test.mjs
+@@ -0,0 +1,75 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++
++import { cortexToFacetNodes, derive } from "@/features/brain/engine";
++
++import { loadBrainGraph } from "./buildBrainGraph.ts";
++import { composeCortex } from "./cortexComposition.ts";
++
++function module(id, parentId, files) {
++  return {
++    id,
++    title: id,
++    parentId,
++    source: "local",
++    visibility: "private",
++    files,
++  };
++}
++
++function note(path, body = "") {
++  return { path, content: `---\ntype: concept\n---\n${body}` };
++}
++
++test("includes nested mounted modules without changing document IDs", () => {
++  const files = composeCortex(
++    [
++      module("host", null, [note("brains/host.md")]),
++      module("sub-brain", "host", [note("brains/sub-brain/note.md")]),
++    ],
++    ["host"],
++  );
++
++  assert.deepEqual(
++    cortexToFacetNodes(files).map((node) => node.id),
++    ["brains/host", "brains/sub-brain/note"],
++  );
++});
++
++test("uses the first mounted document for duplicate document IDs", () => {
++  const files = composeCortex(
++    [
++      module("first", null, [note("brains/shared.md", "# First")]),
++      module("second", null, [note("brains/shared.md", "# Second")]),
++    ],
++    ["first", "second"],
++  );
++
++  assert.deepEqual(files, [note("brains/shared.md", "# First")]);
++});
++
++test("excludes unmounted modules from graph nodes and edges", () => {
++  const files = composeCortex(
++    [
++      module("mounted", null, [note("brains/mounted.md")]),
++      module("unmounted", null, [note("brains/unmounted.md", "[[mounted]]")]),
++    ],
++    ["mounted"],
++  );
++  const graph = derive(cortexToFacetNodes(files));
++
++  assert.deepEqual(
++    graph.nodes.map((node) => node.id),
++    ["brains/mounted"],
++  );
++  assert.deepEqual(graph.edges, []);
++});
++
++test("derives a graph from an already composed corpus", async () => {
++  const { graph } = await loadBrainGraph([note("brains/composed.md")]);
++
++  assert.deepEqual(
++    graph.nodes.map((node) => node.id),
++    ["brains/composed"],
++  );
++});
+diff --git a/desktop/src/features/brain/lib/cortexComposition.ts b/desktop/src/features/brain/lib/cortexComposition.ts
+new file mode 100644
+index 00000000..c699e9df
+--- /dev/null
++++ b/desktop/src/features/brain/lib/cortexComposition.ts
+@@ -0,0 +1,48 @@
++import type { CortexFile } from "@/features/brain/engine";
++
++import type { CortexModule, CortexModuleId } from "./cortexModule.ts";
++
++/**
++ * Compose mounted Cortex modules into one graph-ready corpus.
++ *
++ * A mounted module includes all of its descendants. Module and document
++ * duplicates are resolved by retaining their first occurrence in input order.
++ */
++export function composeCortex(
++  modules: readonly CortexModule[],
++  mountedIds: readonly CortexModuleId[],
++): CortexFile[] {
++  const modulesById = new Map<CortexModuleId, CortexModule>();
++  for (const module of modules) {
++    if (!modulesById.has(module.id)) modulesById.set(module.id, module);
++  }
++
++  const activeModuleIds = new Set<CortexModuleId>();
++  for (const id of mountedIds) {
++    if (modulesById.has(id)) activeModuleIds.add(id);
++  }
++
++  let addedDescendant: boolean;
++  do {
++    addedDescendant = false;
++    for (const module of modulesById.values()) {
++      if (
++        module.parentId !== null &&
++        activeModuleIds.has(module.parentId) &&
++        !activeModuleIds.has(module.id)
++      ) {
++        activeModuleIds.add(module.id);
++        addedDescendant = true;
++      }
++    }
++  } while (addedDescendant);
++
++  const filesByPath = new Map<string, CortexFile>();
++  for (const module of modulesById.values()) {
++    if (!activeModuleIds.has(module.id)) continue;
++    for (const file of module.files) {
++      if (!filesByPath.has(file.path)) filesByPath.set(file.path, file);
++    }
++  }
++  return [...filesByPath.values()];
++}
+diff --git a/desktop/src/features/brain/lib/cortexModule.ts b/desktop/src/features/brain/lib/cortexModule.ts
+new file mode 100644
+index 00000000..a93ff390
+--- /dev/null
++++ b/desktop/src/features/brain/lib/cortexModule.ts
+@@ -0,0 +1,14 @@
++import type { CortexFile } from "@/features/brain/engine";
++
++/** A stable identifier for a Cortex knowledge module. */
++export type CortexModuleId = string;
++
++/** A source-agnostic collection of Cortex documents. */
++export type CortexModule = {
++  id: CortexModuleId;
++  title: string;
++  parentId: CortexModuleId | null;
++  source: "local" | "relay";
++  visibility: "private" | "shared" | "public";
++  files: CortexFile[];
++};
+diff --git a/desktop/src/features/brain/lib/mergeCortexFiles.ts b/desktop/src/features/brain/lib/mergeCortexFiles.ts
+index d82e412a..01650d4a 100644
+--- a/desktop/src/features/brain/lib/mergeCortexFiles.ts
++++ b/desktop/src/features/brain/lib/mergeCortexFiles.ts
+@@ -1,18 +1,36 @@
+ import type { CortexFile } from "@/features/brain/engine";
+ 
++import { composeCortex } from "./cortexComposition.ts";
++
+ /**
+  * Merge the two Brain sources into one file set. Local disk is authoritative:
+  * on a duplicate path the local file wins, and repeated paths are de-duplicated
+  * (first occurrence kept). Relay notes are path-namespaced (`relay/…`) so they
+  * normally sit beside local notes rather than colliding.
+  */
+ export function mergeCortexFiles(
+   local: readonly CortexFile[],
+   relay: readonly CortexFile[],
+ ): CortexFile[] {
+-  const byPath = new Map<string, CortexFile>();
+-  for (const file of [...local, ...relay]) {
+-    if (!byPath.has(file.path)) byPath.set(file.path, file);
+-  }
+-  return [...byPath.values()];
++  return composeCortex(
++    [
++      {
++        id: "legacy-local-cortex",
++        title: "Local Cortex",
++        parentId: null,
++        source: "local",
++        visibility: "private",
++        files: [...local],
++      },
++      {
++        id: "legacy-relay-cortex",
++        title: "Relay Cortex",
++        parentId: null,
++        source: "relay",
++        visibility: "shared",
++        files: [...relay],
++      },
++    ],
++    ["legacy-local-cortex", "legacy-relay-cortex"],
++  );
+ }

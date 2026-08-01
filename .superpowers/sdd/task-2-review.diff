@@ -1,0 +1,546 @@
+diff --git a/desktop/src-tauri/src/commands/cortex.rs b/desktop/src-tauri/src/commands/cortex.rs
+index 77c230da..842949eb 100644
+--- a/desktop/src-tauri/src/commands/cortex.rs
++++ b/desktop/src-tauri/src/commands/cortex.rs
+@@ -1,18 +1,18 @@
+ //! Read a local Cortex vault (markdown files) off disk for the Brain view.
+ //!
+ //! The Brain view's data source is dual (local + relay); this is the local
+ //! half. The Tauri command wraps the pure `read_cortex_files` walker
+ //! (unit-tested in `cortex_tests.rs`) so the walk logic stays testable without
+ //! a running app.
+ 
+-use std::path::Path;
++use std::path::{Path, PathBuf};
+ use std::sync::Mutex;
+ use std::time::Duration;
+ 
+ use buzz_core_pkg::kind::KIND_LONG_FORM;
+ use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode};
+ use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
+ use serde::Serialize;
+ use tauri::{AppHandle, Emitter, State};
+ 
+ use crate::{app_state::AppState, relay::query_relay};
+@@ -26,20 +26,32 @@ pub const CORTEX_CHANGED_EVENT: &str = "cortex-changed";
+ pub struct CortexWatcher(pub Mutex<Option<Debouncer<RecommendedWatcher, RecommendedCache>>>);
+ 
+ /// One markdown file from the Cortex vault: its path relative to the vault
+ /// root (forward-slash separated) and its full content.
+ #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+ pub struct CortexFile {
+     pub path: String,
+     pub content: String,
+ }
+ 
++/// Validated result of importing an existing local Cortex vault.
++#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
++#[serde(rename_all = "camelCase")]
++pub struct CortexImportResult {
++    /// Canonical path to the imported source vault.
++    pub source_path: PathBuf,
++    /// Number of imported Markdown files.
++    pub file_count: usize,
++    /// Imported files with their original Markdown content.
++    pub files: Vec<CortexFile>,
++}
++
+ /// Recursively collect every `.md` file under `root`, returning each file's
+ /// root-relative forward-slash path and its content. Non-markdown files are
+ /// ignored. Results are sorted by path for deterministic output.
+ pub fn read_cortex_files(root: &Path) -> Result<Vec<CortexFile>, String> {
+     if !root.is_dir() {
+         return Err(format!("cortex vault not found: {}", root.display()));
+     }
+     let mut out = Vec::new();
+     collect(root, root, &mut out)?;
+     out.sort_by(|a, b| a.path.cmp(&b.path));
+@@ -73,20 +85,49 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<CortexFile>) -> Result<(), Str
+     }
+     Ok(())
+ }
+ 
+ /// Tauri command: read the configured Cortex vault directory.
+ #[tauri::command]
+ pub async fn read_cortex(path: String) -> Result<Vec<CortexFile>, String> {
+     read_cortex_files(Path::new(&path))
+ }
+ 
++/// Validate an existing vault path and return its Markdown files unchanged.
++pub fn import_cortex_vault(root: &Path) -> Result<CortexImportResult, String> {
++    if root.as_os_str().is_empty() {
++        return Err("empty cortex vault path".to_string());
++    }
++    let source_path = root
++        .canonicalize()
++        .map_err(|e| format!("invalid cortex vault {}: {e}", root.display()))?;
++    if !source_path.is_dir() {
++        return Err(format!(
++            "cortex vault is not a directory: {}",
++            source_path.display()
++        ));
++    }
++    let files = read_cortex_files(&source_path)?;
++    let file_count = files.len();
++    Ok(CortexImportResult {
++        source_path,
++        file_count,
++        files,
++    })
++}
++
++/// Tauri command: validate and import an existing Cortex vault.
++#[tauri::command]
++pub async fn import_cortex(path: String) -> Result<CortexImportResult, String> {
++    import_cortex_vault(Path::new(&path))
++}
++
+ /// Resolve a vault-relative path to an absolute path, refusing anything that
+ /// would escape the vault (absolute paths, or any `..`/root component). This is
+ /// the write/read-one safety gate — an agent-editable path must stay inside the
+ /// vault.
+ pub fn resolve_in_vault(vault: &Path, rel: &str) -> Result<std::path::PathBuf, String> {
+     use std::path::Component;
+     let rel_path = Path::new(rel);
+     for component in rel_path.components() {
+         match component {
+             Component::Normal(_) => {}
+diff --git a/desktop/src-tauri/src/commands/cortex_tests.rs b/desktop/src-tauri/src/commands/cortex_tests.rs
+index a2f7e4a9..5dfb09c8 100644
+--- a/desktop/src-tauri/src/commands/cortex_tests.rs
++++ b/desktop/src-tauri/src/commands/cortex_tests.rs
+@@ -60,20 +60,56 @@ fn paths_are_root_relative_forward_slash() {
+     }
+     assert!(files.iter().any(|f| f.path == "notes/deep/c.md"));
+ }
+ 
+ #[test]
+ fn missing_directory_is_an_error() {
+     let missing = std::path::Path::new("/no/such/cortex/vault/xyz");
+     assert!(read_cortex_files(missing).is_err());
+ }
+ 
++#[test]
++fn import_preserves_markdown_and_frontmatter_byte_for_byte() {
++    let vault = tempdir().expect("tempdir");
++    let content = "---\r\ntitle: \"Keep: exact\"\r\ntags: [one, two]\r\n---\r\n# Body  \r\n";
++    fs::write(vault.path().join("exact.md"), content).expect("exact.md");
++
++    let result = import_cortex_vault(vault.path()).expect("import ok");
++
++    assert_eq!(result.file_count, 1);
++    assert_eq!(result.files[0].content.as_bytes(), content.as_bytes());
++}
++
++#[test]
++fn import_returns_a_canonical_source_path_and_file_count() {
++    let vault = make_vault();
++
++    let result = import_cortex_vault(vault.path()).expect("import ok");
++
++    assert_eq!(
++        result.source_path,
++        vault.path().canonicalize().expect("path")
++    );
++    assert_eq!(result.file_count, result.files.len());
++    assert_eq!(result.file_count, 3);
++}
++
++#[test]
++fn import_rejects_an_empty_path_and_a_regular_file() {
++    let vault = tempdir().expect("tempdir");
++    let file = vault.path().join("not-a-vault.md");
++    fs::write(&file, "content").expect("file");
++
++    assert!(import_cortex_vault(std::path::Path::new("")).is_err());
++    assert!(import_cortex_vault(&file).is_err());
++}
++
+ #[test]
+ fn resolve_in_vault_accepts_a_simple_relative_path() {
+     let v = std::path::Path::new("/vault");
+     assert_eq!(
+         resolve_in_vault(v, "brains/a.md").unwrap(),
+         std::path::Path::new("/vault/brains/a.md")
+     );
+ }
+ 
+ #[test]
+diff --git a/desktop/src-tauri/src/lib.rs b/desktop/src-tauri/src/lib.rs
+index 22d9ef01..d68a446c 100644
+--- a/desktop/src-tauri/src/lib.rs
++++ b/desktop/src-tauri/src/lib.rs
+@@ -724,20 +724,21 @@ pub fn run() {
+             archive_channel,
+             unarchive_channel,
+             delete_channel,
+             add_channel_members,
+             remove_channel_member,
+             change_channel_member_role,
+             join_channel,
+             leave_channel,
+             get_canvas,
+             set_canvas,
++            import_cortex,
+             read_cortex,
+             read_cortex_file,
+             write_cortex,
+             read_relay_brain,
+             watch_cortex,
+             get_feed,
+             search_messages,
+             send_channel_message,
+             send_managed_agent_channel_message,
+             has_managed_agent_channel_message_marker,
+diff --git a/desktop/src/features/brain/lib/buildBrainGraph.ts b/desktop/src/features/brain/lib/buildBrainGraph.ts
+index 3678e2dd..fcf6a1a2 100644
+--- a/desktop/src/features/brain/lib/buildBrainGraph.ts
++++ b/desktop/src/features/brain/lib/buildBrainGraph.ts
+@@ -6,23 +6,26 @@
+  */
+ 
+ import {
+   type CortexFile,
+   type Graph,
+   type LayoutResult,
+   cortexToFacetNodes,
+   derive,
+   layout,
+ } from "@/features/brain/engine";
++import { composeCortex } from "./cortexComposition.ts";
+ import { getCortexPath } from "./cortexPath.ts";
+-import { mergeCortexFiles } from "./mergeCortexFiles.ts";
+-import { readCortex, readRelayBrain } from "./readCortex.ts";
++import {
++  createLocalCortexSource,
++  createRelayCortexSource,
++} from "./cortexSources.ts";
+ 
+ export interface BrainGraph {
+   graph: Graph;
+   layout: LayoutResult;
+ }
+ 
+ /** Derive the laid-out graph from an already composed Cortex corpus. */
+ export function buildBrainGraph(corpus: readonly CortexFile[]): BrainGraph {
+   const graph = derive(cortexToFacetNodes(corpus));
+   return { graph, layout: layout(graph) };
+@@ -31,16 +34,24 @@ export function buildBrainGraph(corpus: readonly CortexFile[]): BrainGraph {
+ /**
+  * Derive a graph from a composed corpus, or load the legacy local and relay
+  * sources through their adapter. The relay half is best-effort, so a relay error
+  * falls back to local-only and the view works offline.
+  */
+ export async function loadBrainGraph(
+   corpusOrPath: readonly CortexFile[] | string = getCortexPath(),
+ ): Promise<BrainGraph> {
+   if (typeof corpusOrPath !== "string") return buildBrainGraph(corpusOrPath);
+ 
++  const localSource = createLocalCortexSource(corpusOrPath);
++  const relaySource = createRelayCortexSource();
+   const [local, relay] = await Promise.all([
+-    readCortex(corpusOrPath),
+-    readRelayBrain().catch(() => [] as CortexFile[]),
++    localSource.load(),
++    relaySource.load().catch(() => null),
+   ]);
+-  return buildBrainGraph(mergeCortexFiles(local, relay));
++  const modules = relay === null ? [local] : [local, relay];
++  return buildBrainGraph(
++    composeCortex(
++      modules,
++      modules.map((module) => module.id),
++    ),
++  );
+ }
+diff --git a/desktop/src/features/brain/lib/cortexImport.ts b/desktop/src/features/brain/lib/cortexImport.ts
+new file mode 100644
+index 00000000..85b72889
+--- /dev/null
++++ b/desktop/src/features/brain/lib/cortexImport.ts
+@@ -0,0 +1,31 @@
++import type { CortexModule } from "./cortexModule.ts";
++import { importCortex, type CortexVaultImportResult } from "./readCortex.ts";
++
++/** Stable module identity for the user's imported local Cortex vault. */
++export const PERSONAL_CORTEX_MODULE_ID = "personal-cortex";
++
++/** Injectable native import boundary used by the personal-module adapter. */
++export type CortexVaultImporter = (
++  path: string,
++) => Promise<CortexVaultImportResult>;
++
++/**
++ * Import an existing vault as the user's stable personal Cortex module.
++ *
++ * Files are passed through exactly as returned by the native bridge; the
++ * adapter does not parse, rewrite, or copy Markdown content.
++ */
++export async function importPersonalCortex(
++  path: string,
++  importer: CortexVaultImporter = importCortex,
++): Promise<CortexModule> {
++  const result = await importer(path);
++  return {
++    id: PERSONAL_CORTEX_MODULE_ID,
++    title: "Personal Cortex",
++    parentId: null,
++    source: "local",
++    visibility: "private",
++    files: result.files,
++  };
++}
+diff --git a/desktop/src/features/brain/lib/cortexSources.test.mjs b/desktop/src/features/brain/lib/cortexSources.test.mjs
+new file mode 100644
+index 00000000..b6252896
+--- /dev/null
++++ b/desktop/src/features/brain/lib/cortexSources.test.mjs
+@@ -0,0 +1,105 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++
++import {
++  PERSONAL_CORTEX_MODULE_ID,
++  importPersonalCortex,
++} from "./cortexImport.ts";
++import {
++  RELAY_CORTEX_MODULE_ID,
++  createLocalCortexSource,
++  createRelayCortexSource,
++} from "./cortexSources.ts";
++
++const preservedContent =
++  '---\r\ntitle: "Keep: exact"\r\ntags: [one, two]\r\n---\r\n# Body  \r\n';
++
++test("imports an existing vault as one stable personal module without changing content", async () => {
++  const imported = await importPersonalCortex("/vault", async (path) => ({
++    sourcePath: path,
++    fileCount: 1,
++    files: [{ path: "brains/exact.md", content: preservedContent }],
++  }));
++
++  assert.deepEqual(imported, {
++    id: PERSONAL_CORTEX_MODULE_ID,
++    title: "Personal Cortex",
++    parentId: null,
++    source: "local",
++    visibility: "private",
++    files: [{ path: "brains/exact.md", content: preservedContent }],
++  });
++  assert.equal(imported.files[0].content, preservedContent);
++});
++
++test("wraps existing relay files in a stable module without changing content", async () => {
++  const source = createRelayCortexSource({
++    readFiles: async () => [
++      { path: "relay/shared.md", content: preservedContent },
++    ],
++    subscribe: async () => () => {},
++  });
++
++  const module = await source.load();
++
++  assert.equal(module.id, RELAY_CORTEX_MODULE_ID);
++  assert.equal(module.source, "relay");
++  assert.equal(module.visibility, "shared");
++  assert.equal(module.files[0].content, preservedContent);
++});
++
++test("a live update reloads only the affected module", async () => {
++  let localChange = () => {};
++  let relayChange = () => {};
++  let localLoads = 0;
++  let relayLoads = 0;
++  const updates = [];
++
++  const local = createLocalCortexSource("/vault", {
++    importModule: async () => {
++      localLoads += 1;
++      return {
++        id: PERSONAL_CORTEX_MODULE_ID,
++        title: "Personal Cortex",
++        parentId: null,
++        source: "local",
++        visibility: "private",
++        files: [{ path: "local.md", content: preservedContent }],
++      };
++    },
++    startWatch: async () => {},
++    onChanged: async (callback) => {
++      localChange = callback;
++      return () => {};
++    },
++  });
++  const relay = createRelayCortexSource({
++    readFiles: async () => {
++      relayLoads += 1;
++      return [{ path: "relay.md", content: preservedContent }];
++    },
++    subscribe: async (callback) => {
++      relayChange = callback;
++      return () => {};
++    },
++  });
++
++  await local.subscribe((module) => updates.push(module.id));
++  await relay.subscribe((module) => updates.push(module.id));
++  localChange();
++  await new Promise((resolve) => setImmediate(resolve));
++
++  assert.equal(localLoads, 1);
++  assert.equal(relayLoads, 0);
++  assert.deepEqual(updates, [PERSONAL_CORTEX_MODULE_ID]);
++
++  relayChange();
++  await new Promise((resolve) => setImmediate(resolve));
++
++  assert.equal(localLoads, 1);
++  assert.equal(relayLoads, 1);
++  assert.deepEqual(updates, [
++    PERSONAL_CORTEX_MODULE_ID,
++    RELAY_CORTEX_MODULE_ID,
++  ]);
++});
+diff --git a/desktop/src/features/brain/lib/cortexSources.ts b/desktop/src/features/brain/lib/cortexSources.ts
+new file mode 100644
+index 00000000..e62855ac
+--- /dev/null
++++ b/desktop/src/features/brain/lib/cortexSources.ts
+@@ -0,0 +1,108 @@
++import type { CortexFile } from "@/features/brain/engine";
++
++import {
++  PERSONAL_CORTEX_MODULE_ID,
++  importPersonalCortex,
++} from "./cortexImport.ts";
++import type { CortexModule, CortexModuleId } from "./cortexModule.ts";
++import { readRelayBrain } from "./readCortex.ts";
++import { subscribeRelayBrain } from "./subscribeRelayBrain.ts";
++import { onCortexChanged, startCortexWatch } from "./watchCortex.ts";
++
++/** Stable module identity for legacy brain-bearing relay notes. */
++export const RELAY_CORTEX_MODULE_ID = "relay-cortex";
++
++/** Callback that receives a freshly loaded module after its source changes. */
++export type CortexModuleUpdate = (module: CortexModule) => void;
++
++/** Callback for a live source reload that could not be completed. */
++export type CortexSourceError = (error: unknown) => void;
++
++/** Source-agnostic load and live-update boundary for one Cortex module. */
++export interface CortexSource {
++  /** Stable identity of the module produced by this source. */
++  readonly moduleId: CortexModuleId;
++  /** Load the source's current module snapshot. */
++  load(): Promise<CortexModule>;
++  /** Subscribe to freshly loaded snapshots after source-specific changes. */
++  subscribe(
++    onUpdate: CortexModuleUpdate,
++    onError?: CortexSourceError,
++  ): Promise<() => void>;
++}
++
++/** Native operations used by the local Cortex source adapter. */
++export type LocalCortexSourceDependencies = {
++  importModule(path: string): Promise<CortexModule>;
++  startWatch(path: string): Promise<void>;
++  onChanged(callback: () => void): Promise<() => void>;
++};
++
++/** Relay operations used by the relay Cortex source adapter. */
++export type RelayCortexSourceDependencies = {
++  readFiles(): Promise<CortexFile[]>;
++  subscribe(callback: () => void): Promise<() => void>;
++};
++
++function reloadSource(
++  load: () => Promise<CortexModule>,
++  onUpdate: CortexModuleUpdate,
++  onError: CortexSourceError,
++): void {
++  void load().then(onUpdate).catch(onError);
++}
++
++/**
++ * Adapt one local filesystem vault to a stable personal Cortex module.
++ *
++ * The native filesystem watcher is contained here, so a watch event reloads
++ * only this source and reports only this module to the caller.
++ */
++export function createLocalCortexSource(
++  path: string,
++  dependencies: LocalCortexSourceDependencies = {
++    importModule: importPersonalCortex,
++    startWatch: startCortexWatch,
++    onChanged: onCortexChanged,
++  },
++): CortexSource {
++  const load = () => dependencies.importModule(path);
++  return {
++    moduleId: PERSONAL_CORTEX_MODULE_ID,
++    load,
++    async subscribe(onUpdate, onError = () => {}) {
++      await dependencies.startWatch(path);
++      return dependencies.onChanged(() =>
++        reloadSource(load, onUpdate, onError),
++      );
++    },
++  };
++}
++
++/**
++ * Adapt existing relay brain files to one stable shared Cortex module.
++ *
++ * The relay subscription is contained here, so a relay event reloads only this
++ * source and reports only this module to the caller.
++ */
++export function createRelayCortexSource(
++  dependencies: RelayCortexSourceDependencies = {
++    readFiles: readRelayBrain,
++    subscribe: subscribeRelayBrain,
++  },
++): CortexSource {
++  const load = async (): Promise<CortexModule> => ({
++    id: RELAY_CORTEX_MODULE_ID,
++    title: "Relay Cortex",
++    parentId: null,
++    source: "relay",
++    visibility: "shared",
++    files: await dependencies.readFiles(),
++  });
++  return {
++    moduleId: RELAY_CORTEX_MODULE_ID,
++    load,
++    subscribe: (onUpdate, onError = () => {}) =>
++      dependencies.subscribe(() => reloadSource(load, onUpdate, onError)),
++  };
++}
+diff --git a/desktop/src/features/brain/lib/readCortex.ts b/desktop/src/features/brain/lib/readCortex.ts
+index 3c93a264..71a2b0ec 100644
+--- a/desktop/src/features/brain/lib/readCortex.ts
++++ b/desktop/src/features/brain/lib/readCortex.ts
+@@ -1,12 +1,24 @@
+ import { invokeTauri } from "@/shared/api/tauri";
+ import type { CortexFile } from "@/features/brain/engine";
+ 
++/** Structured result returned by the native Cortex vault import boundary. */
++export type CortexVaultImportResult = {
++  sourcePath: string;
++  fileCount: number;
++  files: CortexFile[];
++};
++
+ /** Read every markdown file under the given Cortex vault path (local source). */
+ export function readCortex(path: string): Promise<CortexFile[]> {
+   return invokeTauri<CortexFile[]>("read_cortex", { path });
+ }
+ 
++/** Validate and import an existing Cortex vault without rewriting its files. */
++export function importCortex(path: string): Promise<CortexVaultImportResult> {
++  return invokeTauri<CortexVaultImportResult>("import_cortex", { path });
++}
++
+ /** Read brain-bearing notes from the relay (kind 30023), mapped to CortexFiles. */
+ export function readRelayBrain(): Promise<CortexFile[]> {
+   return invokeTauri<CortexFile[]>("read_relay_brain", {});
+ }
