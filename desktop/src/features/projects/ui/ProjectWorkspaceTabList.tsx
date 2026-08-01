@@ -1,4 +1,4 @@
-import { BookOpen } from "lucide-react";
+import { BookOpen, Sparkles } from "lucide-react";
 
 import type { ProjectPullRequest } from "@/features/projects/hooks";
 import { cn } from "@/shared/lib/cn";
@@ -29,11 +29,21 @@ function ProjectTabLabel({ children }: { children: string }) {
 export function ProjectTabsList({ prsActive }: { prsActive?: boolean }) {
   return (
     <TabsList className="h-full min-w-0 max-w-full flex-none justify-start gap-1 overflow-x-auto bg-transparent p-0 scrollbar-none">
+      {/* The project home: where you brief work. This icon used to open the
+          README, which is why it is a book — the README now has its own tab. */}
       <TabsTrigger
-        aria-label="Overview"
+        aria-label="Project home"
         className={PROJECT_OVERVIEW_TAB_CLASS}
-        title="README"
+        title="Project home"
         value="overview"
+      >
+        <Sparkles className="h-full w-full" strokeWidth={2} />
+      </TabsTrigger>
+      <TabsTrigger
+        aria-label="Repository"
+        className={PROJECT_OVERVIEW_TAB_CLASS}
+        title="Repository"
+        value="readme"
       >
         <BookOpen className="h-full w-full" strokeWidth={2} />
       </TabsTrigger>

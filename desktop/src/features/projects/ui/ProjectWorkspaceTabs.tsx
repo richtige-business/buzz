@@ -364,8 +364,22 @@ export function WorkspaceTabs({
         </div>
       ) : null}
 
+      {/*
+        These two used to render stacked in this one tab. They are different
+        products: the home panel is the project as a place you brief work from,
+        the overview panel is a git repository browser. Showing both at once
+        meant arriving at a project and being handed a composer, a context
+        rail, a README, a branch selector and a language breakdown in one
+        column — neither surface got to be the answer to "what is this screen".
+
+        Split, not deleted. The repository view keeps everything it had and
+        moves one tab across, where it can be what it actually is.
+      */}
       <TabsContent className="m-0" value="overview">
         <ProjectHomePanel />
+      </TabsContent>
+
+      <TabsContent className="m-0" value="readme">
         <ProjectOverviewPanel
           contributors={displayedContributors}
           files={files}
