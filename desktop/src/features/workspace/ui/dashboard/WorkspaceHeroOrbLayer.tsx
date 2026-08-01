@@ -37,6 +37,7 @@ export function WorkspaceHeroOrbLayer({
   // Later claims win, so the overlay's slot takes over from the dashboard's
   // while it is open and hands it back on close.
   const slotsRef = React.useRef<{ id: string; element: HTMLElement }[]>([]);
+  const observersRef = React.useRef<ResizeObserver | null>(null);
   const [rect, setRect] = React.useState<Rect | null>(null);
 
   const measure = React.useCallback(() => {
@@ -68,10 +69,15 @@ export function WorkspaceHeroOrbLayer({
         slotsRef.current = slotsRef.current.filter((slot) => slot.id !== id);
         if (element) {
           slotsRef.current.push({ id, element });
+          observersRef.current?.observe(element);
         }
         measureSoon();
       },
       release: (id) => {
+        const going = slotsRef.current.find((slot) => slot.id === id);
+        if (going) {
+          observersRef.current?.unobserve(going.element);
+        }
         slotsRef.current = slotsRef.current.filter((slot) => slot.id !== id);
         measureSoon();
       },
@@ -79,16 +85,23 @@ export function WorkspaceHeroOrbLayer({
     [measureSoon],
   );
 
-  // The slots move with the surface, so re-measure on any resize.
+  // Re-measure whenever the surface *or* a claimed slot changes geometry — the
+  // overlay widens when a connected app opens, which moves the header slot
+  // without resizing the surface.
   React.useEffect(() => {
     measure();
     const observer = new ResizeObserver(measure);
     if (containerRef.current) {
       observer.observe(containerRef.current);
     }
+    observersRef.current = observer;
+    for (const slot of slotsRef.current) {
+      observer.observe(slot.element);
+    }
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
+      observersRef.current = null;
       window.removeEventListener("resize", measure);
     };
   }, [measure]);

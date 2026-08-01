@@ -83,7 +83,7 @@ export function WorkspaceDashboardLayout({
  * flies from the centre into the window header (see `WorkspaceHeroOrb`).
  */
 function WorkspaceChatOverlay() {
-  const { pendingChat, endChat } = useWorkspaceShell();
+  const { pendingChat, endChat, activeApp } = useWorkspaceShell();
 
   React.useEffect(() => {
     if (!pendingChat) {
@@ -112,8 +112,18 @@ function WorkspaceChatOverlay() {
           motion) would leave the panel blank. The movement is carried by the
           orb flying into the header instead, which starts from a visible
           state. The header's slot is also at its final position from the first
-          frame this way, so the orb has a fixed target. */}
-      <div className="flex w-full max-w-[760px] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
+          frame this way, so the orb has a fixed target.
+
+          Width grows when a connected app opens, otherwise the two-pane layout
+          inside would be crushed into the conversation's own width. Applied
+          without a transition on purpose: an interrupted width animation
+          leaves the panel collapsed to a sliver. */}
+      <div
+        className={cn(
+          "flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl",
+          activeApp ? "max-w-full" : "max-w-[980px]",
+        )}
+      >
         <AgentTerminalChat
           chat={buildDraftChat(pendingChat.id, pendingChat.prompt)}
           onClose={endChat}
