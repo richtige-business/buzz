@@ -53,7 +53,7 @@ fn merge_personas_adds_missing_built_ins() {
         .collect();
     assert_eq!(
         active_ids,
-        vec!["builtin:fizz", "builtin:honey", "builtin:bumble"]
+        vec!["builtin:fizz", "builtin:bumble", "builtin:honey"]
     );
 }
 
@@ -410,3 +410,4 @@ fn fizz_builtin_resolves_to_buzz_agent() {
         "Fizz must resolve to buzz-agent specifically"
     );
 }
+

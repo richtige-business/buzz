@@ -45,22 +45,26 @@ const BUILT_IN_PERSONAS: &[BuiltInPersona] = &[
         runtime: None,
         default_active: true,
     },
+    // Research sits on `builtin:bumble` and Builder on `builtin:honey`: those
+    // are the ids whose original personalities matched the role, so a
+    // returning user finds each role where they left it. The ids are NIP-33
+    // coordinates and never move; only the name, prompt and orb do.
     BuiltInPersona {
-        id: "builtin:honey",
+        id: "builtin:bumble",
         display_name: "Research",
-        avatar_url: Some(HONEY_AVATAR),
+        avatar_url: Some(BUMBLE_AVATAR),
         system_prompt: RESEARCH_SYSTEM_PROMPT,
-        name_pool: &["Honey"],
+        name_pool: &["Bumble"],
         model: None,
         runtime: None,
         default_active: true,
     },
     BuiltInPersona {
-        id: "builtin:bumble",
+        id: "builtin:honey",
         display_name: "Builder",
-        avatar_url: Some(BUMBLE_AVATAR),
+        avatar_url: Some(HONEY_AVATAR),
         system_prompt: BUILDER_SYSTEM_PROMPT,
-        name_pool: &["Bumble"],
+        name_pool: &["Honey"],
         model: None,
         runtime: None,
         default_active: true,

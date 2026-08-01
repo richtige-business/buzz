@@ -23,6 +23,8 @@ test("the welcome team's two specialists get distinct tones", () => {
 });
 
 test("the reference's named roles keep the tones it assigned them", () => {
-  assert.equal(agentTone("builtin:honey", false), "#5d9eb5");
-  assert.equal(agentTone("builtin:bumble", false), "#7aa276");
+  // The reference assigns by role: Research is #5d9eb5, Builder is #7aa276.
+  // builtin:bumble holds Research and builtin:honey holds Builder.
+  assert.equal(agentTone("builtin:bumble", false), "#5d9eb5");
+  assert.equal(agentTone("builtin:honey", false), "#7aa276");
 });

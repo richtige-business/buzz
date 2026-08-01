@@ -16,15 +16,15 @@ const agent = (personaId, name, over = {}) => ({
 
 const TEAM = [
   agent("builtin:fizz", "Conductor"),
-  agent("builtin:honey", "Research"),
-  agent("builtin:bumble", "Builder"),
+  agent("builtin:bumble", "Research"),
+  agent("builtin:honey", "Builder"),
 ];
 
 test("the roster is in starter order with the conductor first", () => {
   const roster = buildWorkspaceRoster(TEAM, "wss://relay.example");
   assert.deepEqual(
     roster.map((a) => a.id),
-    ["builtin:fizz", "builtin:honey", "builtin:bumble"],
+    ["builtin:fizz", "builtin:bumble", "builtin:honey"],
   );
   assert.equal(roster[0].conductor, true);
   assert.equal(roster[0].tone, CONDUCTOR_TONE);
@@ -47,7 +47,7 @@ test("a stopped agent is present but offline", () => {
     [
       TEAM[0],
       TEAM[1],
-      agent("builtin:bumble", "Builder", { status: "deployed" }),
+      agent("builtin:honey", "Builder", { status: "deployed" }),
     ],
     "wss://relay.example",
   );

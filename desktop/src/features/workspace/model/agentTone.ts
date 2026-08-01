@@ -9,10 +9,19 @@
 /** The reference's conductor purple. Reserved — no specialist may take it. */
 export const CONDUCTOR_TONE = "#9270b7";
 
-/** The reference's own per-role assignments for the starter team. */
+/**
+ * The reference's own per-role assignments for the starter team.
+ *
+ * The reference names roles, not IDs: `data-name="Research"` carries
+ * `#5d9eb5` and `data-name="Builder"` carries `#7aa276`. The keys below are
+ * whichever persona ID currently holds that role in `WELCOME_TEAM_STARTERS` —
+ * so if a role moves between IDs, its tone moves with it.
+ */
 const REFERENCE_TONES: Partial<Record<string, string>> = {
-  "builtin:honey": "#5d9eb5",
-  "builtin:bumble": "#7aa276",
+  // builtin:bumble — Research
+  "builtin:bumble": "#5d9eb5",
+  // builtin:honey — Builder
+  "builtin:honey": "#7aa276",
 };
 
 /** Fallback pool for agents the reference never named. */

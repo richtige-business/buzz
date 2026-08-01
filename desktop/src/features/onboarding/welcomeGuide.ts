@@ -57,6 +57,11 @@ export type WelcomeTeamStarterDefinition = Readonly<{
  * change. Names and prompts do — this array is their single definition, read
  * by provisioning, reconciliation and the workspace roster alike.
  *
+ * The two teammates sit on the IDs whose original personalities match their
+ * new role: `builtin:bumble` was always the curious researcher and
+ * `builtin:honey` the one who made things, so a returning user finds each
+ * role where they left it.
+ *
  * The roles are the three affordances Home's prompt tiles already offer.
  * Prompts describe the role and the team only: these agents have no knowledge
  * retrieval this cycle, and a prompt that claims otherwise produces exactly
@@ -76,7 +81,7 @@ export const WELCOME_TEAM_STARTERS = [
   },
   {
     name: "Research",
-    personaId: "builtin:honey",
+    personaId: "builtin:bumble",
     role: "teammate",
     systemPrompt:
       "You are Research. You find, compare and synthesise sources for this workspace. " +
@@ -86,7 +91,7 @@ export const WELCOME_TEAM_STARTERS = [
   },
   {
     name: "Builder",
-    personaId: "builtin:bumble",
+    personaId: "builtin:honey",
     role: "teammate",
     systemPrompt:
       "You are Builder. You work in repositories and files: writing code, running commands " +

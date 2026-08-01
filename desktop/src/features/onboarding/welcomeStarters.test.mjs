@@ -25,7 +25,7 @@ test("no starter is named after a bee", () => {
 test("persona ids are untouched — they are relay coordinates", () => {
   assert.deepEqual(
     WELCOME_TEAM_STARTERS.map((s) => s.personaId),
-    ["builtin:fizz", "builtin:honey", "builtin:bumble"],
+    ["builtin:fizz", "builtin:bumble", "builtin:honey"],
   );
 });
 
