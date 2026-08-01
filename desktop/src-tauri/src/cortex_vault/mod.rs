@@ -19,6 +19,8 @@ mod parser_tests;
 #[cfg(test)]
 mod queries_tests;
 #[cfg(test)]
+mod real_vault_tests;
+#[cfg(test)]
 mod scanner_tests;
 #[cfg(test)]
 mod schema_tests;

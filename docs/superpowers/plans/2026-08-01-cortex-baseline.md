@@ -52,6 +52,45 @@ important number in this document, and it revises the problem statement:
 Keep the volume above roughly 10% free. Rust build output regrows to tens of
 gigabytes; `cargo clean` is the cheap remedy.
 
+## After the rebuild: the Rust index against the same vault
+
+Measured with `cortex_vault::real_vault_tests`, which scans the real vault into
+a scratch index in a temp directory (the vault itself stays byte-identical):
+
+```bash
+CORTEX_VAULT=~/Desktop/Deins/cortex cargo test --manifest-path \
+  desktop/src-tauri/Cargo.toml cortex_vault::real_vault -- --ignored --nocapture
+```
+
+| Measurement | Result |
+|---|---|
+| Documents indexed | 351 |
+| Cold index build (empty index, every file parsed) | 2,370 ms |
+| Warm rescan (nothing changed) | 181 ms, **0 files reparsed** |
+| Root tree query | < 1 ms, 12 entries |
+| Documents with a parse error | 0 |
+| Breadcrumbs leaking a path fragment | 0 |
+
+Three things worth knowing:
+
+1. **351 indexed, not 622.** The vault holds 622 markdown files; the scanner
+   indexes 351 because `default_ignores()` excludes `archive`, `raw`, `code`,
+   and `demo-wikis`. That is the intended behaviour — those subtrees were never
+   part of the Brain — but the two numbers measure different things and should
+   not be compared directly.
+2. **The warm rescan is the number that matters.** 181 ms with zero files
+   reparsed proves the stat-based skip works on real data: a rescan costs a
+   directory walk and 351 stat calls, not 3.9 MB of reading and parsing. The
+   old implementation had no equivalent — every change was a full reparse.
+3. **The cold build is a debug build.** 2,370 ms for 351 documents is roughly
+   6.7 ms each, unoptimized. It happens once per vault, in the background,
+   while the UI already serves the previous index. A release build should be
+   substantially faster; that has not been measured.
+
+The parser handled all 351 real documents without a single error, and no
+breadcrumb leaked a path fragment — both verified against real content rather
+than fixtures.
+
 ## Not yet measured
 
 The five app-level budgets in the spec (cold start to interactive tree, delta
