@@ -117,10 +117,14 @@ function WorkspaceChatOverlay() {
           Width grows when a connected app opens, otherwise the two-pane layout
           inside would be crushed into the conversation's own width. Applied
           without a transition on purpose: an interrupted width animation
-          leaves the panel collapsed to a sliver. */}
+          leaves the panel collapsed to a sliver.
+
+          No frame of its own: the window, the composer and the app panel each
+          carry their own surface, and an outer border would box them together
+          into one window — the bundle has them floating separately. */}
       <div
         className={cn(
-          "flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl",
+          "flex w-full flex-col",
           activeApp ? "max-w-full" : "max-w-[980px]",
         )}
       >
