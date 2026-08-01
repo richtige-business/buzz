@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import {
   BarChart3,
   CalendarDays,
@@ -9,7 +8,6 @@ import {
   Sparkles,
 } from "lucide-react";
 
-import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
 import { findWorkspaceAgent } from "@/features/workspace/model/workspaceAgents";
 import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import {
@@ -20,6 +18,7 @@ import {
   WorkspaceDashboardLayout,
   WorkspaceInsightCard,
 } from "@/features/workspace/ui/dashboard/WorkspaceDashboardLayout";
+import { WorkspaceOrbSlot } from "@/features/workspace/ui/dashboard/WorkspaceHeroOrbLayer";
 
 const WIDGET_OPTIONS = [
   { label: "Analytics", hint: "Metrics and trends" },
@@ -55,17 +54,13 @@ const PROMPTS = [
  */
 export function HomeDashboard() {
   const { activeAgentId, startChat } = useWorkspaceShell();
-  const navigate = useNavigate();
   const agent = findWorkspaceAgent(activeAgentId);
   const tone = agent?.tone ?? "#9270b7";
 
-  // Sending from the dashboard opens the agent conversation carrying what was
-  // typed, rather than Buzz's new-message flow, which belongs to Spaces.
-  const openPersonalChat = (prompt: string) =>
-    navigate({
-      to: "/chats/$chatId",
-      params: { chatId: startChat(prompt) },
-    });
+  // The conversation pops over the workspace instead of navigating away, so
+  // the dashboard stays visible underneath and the hero orb can fly into the
+  // window header.
+  const openPersonalChat = (prompt: string) => startChat(prompt);
 
   return (
     <WorkspaceDashboardLayout
@@ -79,7 +74,7 @@ export function HomeDashboard() {
                 className="rounded-xl border border-border bg-card/60 p-3 text-left transition-colors hover:bg-card"
                 data-testid="workspace-prompt"
                 key={prompt.title}
-                onClick={() => void openPersonalChat(prompt.title)}
+                onClick={() => openPersonalChat(prompt.title)}
                 type="button"
               >
                 <span className="grid size-6 place-items-center rounded-lg bg-accent text-accent-foreground">
@@ -95,13 +90,14 @@ export function HomeDashboard() {
             ))}
           </div>
           <WorkspaceComposer
-            onSubmit={(value) => void openPersonalChat(value)}
+            onSubmit={openPersonalChat}
             placeholder="Ask anything, start a task, or brief your agents…"
             tools={HOME_COMPOSER_TOOLS}
           />
         </>
       }
       kicker="Personal workspace"
+      orbTone={tone}
       title="What should we work on?"
       widgetOptions={WIDGET_OPTIONS}
     >
@@ -137,9 +133,11 @@ export function HomeDashboard() {
           />
         </div>
 
-        <div className="size-[196px]" data-testid="workspace-hero-orb">
-          <GalaxyOrb color={tone} glasses interactive />
-        </div>
+        <WorkspaceOrbSlot
+          className="size-[196px]"
+          id="dashboard"
+          testId="workspace-hero-orb"
+        />
 
         <div className="flex flex-col gap-3">
           <WorkspaceInsightCard

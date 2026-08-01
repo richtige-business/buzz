@@ -6,6 +6,7 @@ import {
   Search,
   Settings2,
   Terminal as TerminalIcon,
+  X,
 } from "lucide-react";
 
 import { useAppNavigation } from "@/app/navigation/useAppNavigation";
@@ -21,6 +22,7 @@ import {
   HOME_COMPOSER_TOOLS as CHAT_COMPOSER_TOOLS,
   WorkspaceComposer,
 } from "@/features/workspace/ui/dashboard/WorkspaceComposer";
+import { WorkspaceOrbSlot } from "@/features/workspace/ui/dashboard/WorkspaceHeroOrbLayer";
 import { WorkspaceAppPanel } from "@/features/workspace/ui/WorkspaceAppPanel";
 import { WorkspaceCanvasBody } from "@/features/workspace/ui/WorkspaceCanvas";
 import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
@@ -29,9 +31,9 @@ import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBa
  * The personal agent conversation, built from the terminal node-view design
  * bundle (`cortex/.../design/terminal-nocturne`).
  *
- * Structural decisions carried over verbatim from that spec:
- * - the window has traffic-light controls and the Browser/Studio buttons top
- *   right, with the agent's orb and name carried in the header itself;
+ * Structural decisions carried over from that spec:
+ * - the agent's orb and name sit in the window header, with the Browser,
+ *   Studio, Terminal and Settings buttons top right;
  * - the chat history floats directly on the surface — only the user message is
  *   bubbled, the agent's prose is not;
  * - the composer floats BELOW the window, detached from it;
@@ -49,36 +51,38 @@ const WINDOW_APPS = [
 
 export function AgentTerminalChat({
   chat,
-  floating = false,
+  variant = "page",
+  onClose,
 }: {
   chat: WorkspaceChat;
   /**
-   * Render at the design bundle's original window size (1180×626, centred)
-   * rather than filling the surface. Used for a conversation just started from
-   * a composer.
+   * `page` fills the surface and carries its own bars — a conversation opened
+   * from Recent chats. `overlay` pops over the workspace: narrower, full
+   * height, and without bars, because the surface underneath already has them.
    */
-  floating?: boolean;
+  variant?: "page" | "overlay";
+  onClose?: () => void;
 }) {
   const shell = useOptionalWorkspaceShell();
   const { goSettings } = useAppNavigation();
   const agent = findWorkspaceAgent(chat.agentId);
   const tone = agent?.tone ?? "#9270b7";
   const isCanvas = shell?.conversationMode === "canvas";
+  const isOverlay = variant === "overlay";
 
   return (
     <div
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       data-testid="agent-terminal-chat"
     >
-      <WorkspaceSurfaceBars showConversationToggle />
+      {isOverlay ? null : <WorkspaceSurfaceBars showConversationToggle />}
 
       {/* Fills the available surface: the window grows with the pane and the
           history scrolls inside it, rather than the whole column scrolling. */}
       <div
         className={cn(
           "flex h-full min-h-0 w-full flex-col px-3 pb-4 pt-2",
-          // Original window size from the bundle, centred on the surface.
-          floating && "mx-auto max-w-[1180px] justify-center",
+          isOverlay && "px-0 pb-0 pt-0",
         )}
       >
         {isCanvas ? (
@@ -92,13 +96,7 @@ export function AgentTerminalChat({
             12px of air. The panel runs the full height of the row, so it
             reaches past the composer exactly as the bundle's `panelH = h + 76`
             does — no overlay, no covering the conversation. */}
-        <div
-          className={cn(
-            "flex min-h-0 gap-3",
-            floating ? "h-[626px] flex-none" : "flex-1",
-            isCanvas && "hidden",
-          )}
-        >
+        <div className={cn("flex min-h-0 flex-1 gap-3", isCanvas && "hidden")}>
           {/* flex-grow below 1 only makes sense against the panel; on its own
               the column must fill the surface, not 85% of it. */}
           <div
@@ -115,9 +113,15 @@ export function AgentTerminalChat({
                   that lead nowhere would only be decoration. The identity sits
                   flush left instead. */}
               <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-4">
-                <div className="size-9 shrink-0">
-                  <GalaxyOrb color={tone} />
-                </div>
+                {/* In overlay mode this is the landing slot for the orb flying
+                    in from the dashboard; otherwise the chat draws its own. */}
+                {isOverlay ? (
+                  <WorkspaceOrbSlot className="size-9 shrink-0" id="chat" />
+                ) : (
+                  <div className="size-9 shrink-0">
+                    <GalaxyOrb color={tone} />
+                  </div>
+                )}
                 <h2 className="truncate text-lg font-semibold text-foreground">
                   {agent?.name ?? "Agent"}
                 </h2>
@@ -141,6 +145,14 @@ export function AgentTerminalChat({
                     label="Settings"
                     onSelect={() => void goSettings()}
                   />
+                  {onClose ? (
+                    <WindowAction
+                      icon={X}
+                      isActive={false}
+                      label="Close"
+                      onSelect={onClose}
+                    />
+                  ) : null}
                 </div>
               </header>
 

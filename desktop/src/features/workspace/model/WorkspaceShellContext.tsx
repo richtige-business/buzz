@@ -40,6 +40,7 @@ type WorkspaceShellValue = {
    */
   pendingChat: PendingChat | null;
   startChat: (prompt: string) => string;
+  endChat: () => void;
 };
 
 export type PendingChat = { id: string; prompt: string };
@@ -74,6 +75,8 @@ export function WorkspaceShellProvider({
     return id;
   }, []);
 
+  const endChat = React.useCallback(() => setPendingChat(null), []);
+
   // Switching scope re-defaults the resource lens: Spaces shows Spaces-only,
   // Home shows Home-only. The user can still override per page.
   const setArea = React.useCallback((next: WorkspaceArea) => {
@@ -97,6 +100,7 @@ export function WorkspaceShellProvider({
       setInboxBadgeCount,
       pendingChat,
       startChat,
+      endChat,
     }),
     [
       area,
@@ -108,6 +112,7 @@ export function WorkspaceShellProvider({
       inboxBadgeCount,
       pendingChat,
       startChat,
+      endChat,
     ],
   );
 

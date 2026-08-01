@@ -1,7 +1,11 @@
-import type * as React from "react";
+import * as React from "react";
 import { Plus } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
+import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
+import { buildDraftChat } from "@/features/workspace/model/workspaceChats";
+import { AgentTerminalChat } from "@/features/workspace/ui/chat/AgentTerminalChat";
+import { WorkspaceHeroOrbLayer } from "@/features/workspace/ui/dashboard/WorkspaceHeroOrbLayer";
 import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
 import { Button } from "@/shared/ui/button";
 import {
@@ -23,6 +27,7 @@ export function WorkspaceDashboardLayout({
   children,
   composer,
   kicker,
+  orbTone,
   title,
   subtitle,
   widgetOptions,
@@ -30,6 +35,8 @@ export function WorkspaceDashboardLayout({
   children: React.ReactNode;
   composer: React.ReactNode;
   kicker: string;
+  /** Tint of the travelling hero orb. */
+  orbTone: string;
   title: string;
   subtitle?: string;
   widgetOptions: readonly { label: string; hint: string }[];
@@ -39,28 +46,79 @@ export function WorkspaceDashboardLayout({
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
       data-testid="workspace-dashboard"
     >
-      <WorkspaceSurfaceBars showConversationToggle />
+      <WorkspaceHeroOrbLayer tone={orbTone}>
+        <WorkspaceSurfaceBars showConversationToggle />
 
-      <div className="absolute right-5 top-4 z-30">
-        <AddWidgetMenu options={widgetOptions} />
-      </div>
+        <div className="absolute right-5 top-4 z-30">
+          <AddWidgetMenu options={widgetOptions} />
+        </div>
 
-      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-8 pb-8 pt-10">
-        <header className="text-center">
-          <p className="text-2xs font-bold uppercase tracking-[0.16em] text-primary/70">
-            {kicker}
-          </p>
-          <h2 className="mt-3 font-serif text-4xl font-medium tracking-tight text-foreground">
-            {title}
-          </h2>
-          {subtitle ? (
-            <p className="mt-1.5 text-xs text-muted-foreground">{subtitle}</p>
-          ) : null}
-        </header>
+        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-8 pb-8 pt-10">
+          <header className="text-center">
+            <p className="text-2xs font-bold uppercase tracking-[0.16em] text-primary/70">
+              {kicker}
+            </p>
+            <h2 className="mt-3 font-serif text-4xl font-medium tracking-tight text-foreground">
+              {title}
+            </h2>
+            {subtitle ? (
+              <p className="mt-1.5 text-xs text-muted-foreground">{subtitle}</p>
+            ) : null}
+          </header>
 
-        {children}
+          {children}
 
-        <div className="mt-auto pt-8">{composer}</div>
+          <div className="mt-auto pt-8">{composer}</div>
+        </div>
+
+        <WorkspaceChatOverlay />
+      </WorkspaceHeroOrbLayer>
+    </div>
+  );
+}
+
+/**
+ * A conversation started from the composer pops over the workspace rather than
+ * navigating away: the dashboard stays visible underneath, and the hero orb
+ * flies from the centre into the window header (see `WorkspaceHeroOrb`).
+ */
+function WorkspaceChatOverlay() {
+  const { pendingChat, endChat } = useWorkspaceShell();
+
+  React.useEffect(() => {
+    if (!pendingChat) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        endChat();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pendingChat, endChat]);
+
+  if (!pendingChat) {
+    return null;
+  }
+
+  return (
+    <div
+      className="absolute inset-0 z-40 flex justify-center px-6 pb-6 pt-[72px]"
+      data-testid="workspace-chat-overlay"
+    >
+      {/* Deliberately not animated in: an entrance animation starts from
+          invisible, and anything that pauses it (a background window, reduced
+          motion) would leave the panel blank. The movement is carried by the
+          orb flying into the header instead, which starts from a visible
+          state. The header's slot is also at its final position from the first
+          frame this way, so the orb has a fixed target. */}
+      <div className="flex w-full max-w-[760px] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
+        <AgentTerminalChat
+          chat={buildDraftChat(pendingChat.id, pendingChat.prompt)}
+          onClose={endChat}
+          variant="overlay"
+        />
       </div>
     </div>
   );

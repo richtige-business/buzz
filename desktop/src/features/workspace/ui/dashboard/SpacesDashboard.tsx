@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, Bot, Hash, Layers, Users, Zap } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
@@ -13,6 +12,7 @@ import {
   WorkspaceDashboardLayout,
   WorkspaceInsightCard,
 } from "@/features/workspace/ui/dashboard/WorkspaceDashboardLayout";
+import { WorkspaceOrbSlot } from "@/features/workspace/ui/dashboard/WorkspaceHeroOrbLayer";
 
 const WIDGET_OPTIONS = [
   { label: "Space analytics", hint: "Activity across spaces" },
@@ -47,9 +47,9 @@ const ORBIT = [
  */
 export function SpacesDashboard() {
   const { activeAgentId, startChat } = useWorkspaceShell();
-  const navigate = useNavigate();
 
   const conductor = WORKSPACE_AGENTS.find((agent) => agent.conductor);
+  const tone = conductor?.tone ?? "#9270b7";
   const specialists = WORKSPACE_AGENTS.filter((agent) => !agent.conductor);
   const isLensed = activeAgentId !== CONDUCTOR_AGENT_ID;
   const lensedAgent = WORKSPACE_AGENTS.find(
@@ -60,17 +60,13 @@ export function SpacesDashboard() {
     <WorkspaceDashboardLayout
       composer={
         <WorkspaceComposer
-          onSubmit={(value) =>
-            void navigate({
-              to: "/chats/$chatId",
-              params: { chatId: startChat(value) },
-            })
-          }
+          onSubmit={startChat}
           placeholder="Ask across your spaces, start a council, or brief your active agents…"
           tools={COMPOSER_TOOLS}
         />
       }
       kicker="Spaces dashboard"
+      orbTone={tone}
       subtitle={
         isLensed && lensedAgent
           ? `Filtered to ${lensedAgent.name}. Select the conductor to see every agent.`
@@ -136,9 +132,10 @@ export function SpacesDashboard() {
             );
           })}
 
-          <div className="relative z-20 size-[104px] rounded-full shadow-xl">
-            <GalaxyOrb color={conductor?.tone ?? "#9270b7"} />
-          </div>
+          <WorkspaceOrbSlot
+            className="relative z-20 size-[104px]"
+            id="dashboard"
+          />
 
           <span className="absolute -bottom-1 text-2xs text-muted-foreground">
             Conductor + {specialists.length} active agents
