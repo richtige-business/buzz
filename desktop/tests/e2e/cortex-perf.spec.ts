@@ -67,7 +67,9 @@ test("opening a document is within budget and shows its brain, not its path", as
   const started = Date.now();
   await document.click();
   // Scoped to the header: the rendered markdown body has its own h1.
-  await expect(page.locator("article header h1")).toHaveText("Products Note 001");
+  await expect(page.locator("article header h1")).toHaveText(
+    "Products Note 001",
+  );
   expect(Date.now() - started).toBeLessThan(BUDGET_MS.openDocument);
 
   // The breadcrumb carries the brain title, never a filesystem path.
