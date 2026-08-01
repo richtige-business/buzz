@@ -87,18 +87,35 @@ orbit both already assume.
 
 ### Tint derivation
 
-The five canonical tints from `workspace-pages-v5.html` become a palette keyed
-by persona ID, not an authored per-agent property:
+The reference does not assign these tints by chance. `workspace-pages-v5.html`
+names each agent and gives it a tone: `data-name="Research"` carries
+`--tone:#5d9eb5`, `data-name="Builder"` carries `--tone:#7aa276`. The
+assignment is a design decision, and the agents the reference names take theirs
+by definition:
 
 ```ts
-const AGENT_TONES = ["#9270b7", "#5d9eb5", "#b27692", "#7aa276", "#ba8c58"];
-export function agentTone(personaId: string): string;
+export const CONDUCTOR_TONE = "#9270b7";
+const REFERENCE_TONES = {
+  "builtin:honey": "#5d9eb5",
+  "builtin:bumble": "#7aa276",
+};
+const SPECIALIST_TONES = ["#5d9eb5", "#b27692", "#7aa276", "#ba8c58"];
+export function agentTone(personaId: string, conductor: boolean): string;
 ```
 
-The conductor always takes index 0 — the reference's purple. The rest hash
-their persona ID into the remainder. A new agent therefore gets a stable
-colour without anyone assigning one, and the same agent is the same colour on
-every machine.
+An agent the reference never named — one the user creates — derives a stable
+tone from its persona ID instead, so nobody has to pick a colour and the same
+agent looks the same on every machine.
+
+An earlier draft of this spec derived *every* tint from the persona ID. That
+was wrong twice over: it replaced a design decision with chance, and it cannot
+deliver what it promises. Hashing arbitrary IDs into four buckets collides at
+roughly one in four, and the two IDs that actually ship, `builtin:honey` and
+`builtin:bumble`, collide under both the original hash and FNV-1a. Searching
+for a hash that happens to separate those two strings would be fitting the
+function to the test data, and it would break again on the third specialist.
+The hash belongs where a collision is merely unlucky, not where the design
+already has an answer.
 
 ### The three roles
 

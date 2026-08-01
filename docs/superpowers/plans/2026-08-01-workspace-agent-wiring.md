@@ -81,31 +81,54 @@ Expected: FAIL — `Cannot find module './agentTone.ts'`.
 /**
  * Orb tints, transferred from the design reference (`workspace-pages-v5.html`).
  *
- * The tint is derived, never authored: a new agent gets a stable colour with
- * nobody assigning one, and the same agent is the same colour on every machine.
+ * The reference assigns a tone per role, so the agents it names take theirs by
+ * definition. Anything it does not name — a user-created agent — derives a
+ * stable tone from its persona ID instead, so nobody has to pick a colour.
  */
 
 /** The reference's conductor purple. Reserved — no specialist may take it. */
 export const CONDUCTOR_TONE = "#9270b7";
 
+/** The reference's own per-role assignments for the starter team. */
+const REFERENCE_TONES: Partial<Record<string, string>> = {
+  "builtin:honey": "#5d9eb5",
+  "builtin:bumble": "#7aa276",
+};
+
+/** Fallback pool for agents the reference never named. */
 const SPECIALIST_TONES = ["#5d9eb5", "#b27692", "#7aa276", "#ba8c58"] as const;
 
 export function agentTone(personaId: string, conductor: boolean): string {
   if (conductor) {
     return CONDUCTOR_TONE;
   }
-  let hash = 0;
+  const assigned = REFERENCE_TONES[personaId];
+  if (assigned) {
+    return assigned;
+  }
+  let hash = 2166136261;
   for (let i = 0; i < personaId.length; i += 1) {
-    hash = (hash * 31 + personaId.charCodeAt(i)) | 0;
+    hash ^= personaId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
   }
   return SPECIALIST_TONES[Math.abs(hash) % SPECIALIST_TONES.length];
 }
 ```
 
+The explicit assignments are not a shortcut around a hard hash — they are the
+requirement. `workspace-pages-v5.html` carries `data-name="Research"` with
+`--tone:#5d9eb5` and `data-name="Builder"` with `--tone:#7aa276`. A pure hash
+would also fail here regardless: `builtin:honey` and `builtin:bumble` collide
+in four buckets under both a 31-polynomial and FNV-1a, and picking a hash that
+separates those two particular strings is fitting the function to the test.
+
 - [ ] **Step 4: Run the test and confirm it passes**
 
 Run: `cd desktop && pnpm test`
-Expected: PASS. If "distinct tones" fails, the two persona IDs collided — extend `SPECIALIST_TONES` order rather than changing the hash, and re-run.
+Expected: PASS, including the assignment test. If a *new* persona ID ever
+collides in the fallback pool, add it to `REFERENCE_TONES` with the tone the
+design intends. Never extend the palette with a colour the reference does not
+define, and never weaken the distinctness assertion.
 
 - [ ] **Step 5: Commit**
 
@@ -463,7 +486,13 @@ git commit -m "feat(agents): converge existing starters on the current identity"
 **Files:**
 - Create: `desktop/src/features/workspace/model/workspaceAgentRoster.ts`
 - Test: `desktop/src/features/workspace/model/workspaceAgentRoster.test.mjs`
-- Modify: `desktop/src/features/workspace/model/workspaceAgents.ts`
+
+**Do not touch `workspaceAgents.ts` in this task.** It still exports the mock,
+and `HomeDashboard`, `SpacesDashboard` and `WorkspaceAgentBar` still import it
+until Task 5. Deleting the mock here would leave the branch uncompilable
+between the two tasks. `workspaceAgentRoster.ts` owns both the `WorkspaceAgent`
+type and the builder; Task 5 rewires the consumers and deletes
+`workspaceAgents.ts` entirely.
 
 **Interfaces:**
 - Consumes: `agentTone` (Task 1), `WELCOME_TEAM_STARTERS` / `CONDUCTOR_PERSONA_ID` (Task 2), `pickWelcomeTeamStarterAgentForRelay` (existing), `ManagedAgent` (`shared/api/types`).
@@ -545,7 +574,19 @@ import {
 import type { ManagedAgent } from "@/shared/api/types";
 
 import { agentTone } from "./agentTone.ts";
-import type { WorkspaceAgent } from "./workspaceAgents.ts";
+
+/** One agent as the workspace surfaces render it. */
+export type WorkspaceAgent = {
+  /** Persona ID — stable across relays and reinstalls, so selection survives both. */
+  id: string;
+  /** Managed-agent identity, for operations against the instance. */
+  pubkey: string;
+  name: string;
+  /** Galaxy-orb tint, derived from the persona ID. Never authored. */
+  tone: string;
+  online: boolean;
+  conductor: boolean;
+};
 
 /**
  * The workspace roster: the Welcome Team, on the active relay, in starter order.
@@ -583,32 +624,17 @@ export function buildWorkspaceRoster(
 }
 ```
 
-Then reduce `workspaceAgents.ts` to the type alone — delete `WORKSPACE_AGENTS`, `CONDUCTOR_AGENT_ID` and `findWorkspaceAgent`:
+- [ ] **Step 4: Run the test and typecheck**
 
-```ts
-/** One agent as the workspace surfaces render it. */
-export type WorkspaceAgent = {
-  /** Persona ID — stable across relays and reinstalls, so selection survives both. */
-  id: string;
-  /** Managed-agent identity, for operations against the instance. */
-  pubkey: string;
-  name: string;
-  /** Galaxy-orb tint, derived from the persona ID. Never authored. */
-  tone: string;
-  online: boolean;
-  conductor: boolean;
-};
-```
-
-- [ ] **Step 4: Run the test and confirm it passes**
-
-Run: `cd desktop && pnpm test`
-Expected: PASS. TypeScript errors in `HomeDashboard`, `SpacesDashboard` and `WorkspaceAgentBar` are expected here — Task 5 resolves them.
+Run: `cd desktop && pnpm test && pnpm typecheck`
+Expected: both PASS. This task is purely additive — nothing imports the new
+module yet, and `workspaceAgents.ts` is untouched, so the branch still builds.
+A typecheck failure here means the mock was edited; revert that part.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add desktop/src/features/workspace/model/workspaceAgentRoster.ts desktop/src/features/workspace/model/workspaceAgentRoster.test.mjs desktop/src/features/workspace/model/workspaceAgents.ts
+git add desktop/src/features/workspace/model/workspaceAgentRoster.ts desktop/src/features/workspace/model/workspaceAgentRoster.test.mjs
 git commit -m "feat(workspace): build the agent roster from real managed agents"
 ```
 
