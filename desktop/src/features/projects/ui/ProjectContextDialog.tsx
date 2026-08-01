@@ -14,7 +14,7 @@ import { Input } from "@/shared/ui/input";
 import { Textarea } from "@/shared/ui/textarea";
 
 const COPY: Record<
-  Exclude<ProjectContextSource, "device">,
+  Exclude<ProjectContextSource, "device" | "folder">,
   { title: string; description: string; label: string; placeholder: string }
 > = {
   canva: {
@@ -44,7 +44,7 @@ const COPY: Record<
 };
 
 export type ProjectContextDialogProps = {
-  source: Exclude<ProjectContextSource, "device"> | null;
+  source: Exclude<ProjectContextSource, "device" | "folder"> | null;
   onOpenChange: (open: boolean) => void;
   onSave: (input: { label: string; body?: string }) => void;
 };

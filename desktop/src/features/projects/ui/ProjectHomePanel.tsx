@@ -35,9 +35,10 @@ export function ProjectHomePanel({
 
   const [contextSource, setContextSource] = React.useState<Exclude<
     ProjectContextSource,
-    "device"
+    "device" | "folder"
   > | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const folderInputRef = React.useRef<HTMLInputElement>(null);
 
   // "Upload from device" opens the real OS picker through a hidden file input.
   // This used to call window.prompt, which WKWebView ignores outright — the
@@ -47,20 +48,29 @@ export function ProjectHomePanel({
       fileInputRef.current?.click();
       return;
     }
+    if (source === "folder") {
+      folderInputRef.current?.click();
+      return;
+    }
     setContextSource(source);
   }, []);
 
   const handleFiles = React.useCallback(
-    (files: FileList | null) => {
+    (files: FileList | null, ref: React.RefObject<HTMLInputElement | null>) => {
       for (const file of Array.from(files ?? [])) {
+        // webkitRelativePath is the path inside the chosen folder, so a folder
+        // pick keeps its structure in the label instead of collapsing to a
+        // list of bare filenames that no longer say where they came from.
+        const relative = (file as File & { webkitRelativePath?: string })
+          .webkitRelativePath;
         workspace.addContext({
-          label: file.name,
+          label: relative || file.name,
           size: file.size,
-          source: "device",
+          source: relative ? "folder" : "device",
         });
       }
       // Reset so picking the same file twice still fires a change event.
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (ref.current) ref.current.value = "";
     },
     [workspace],
   );
@@ -132,9 +142,20 @@ export function ProjectHomePanel({
         accept="*/*"
         className="hidden"
         multiple
-        onChange={(event) => handleFiles(event.target.files)}
+        onChange={(event) => handleFiles(event.target.files, fileInputRef)}
         ref={fileInputRef}
         type="file"
+      />
+
+      <input
+        className="hidden"
+        multiple
+        onChange={(event) => handleFiles(event.target.files, folderInputRef)}
+        ref={folderInputRef}
+        type="file"
+        // Not a React prop; set through the DOM so the picker opens in folder
+        // mode. React has no typed attribute for it.
+        {...{ directory: "", webkitdirectory: "" }}
       />
 
       <ProjectContextDialog

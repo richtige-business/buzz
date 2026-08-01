@@ -115,6 +115,7 @@ const CONTEXT_SOURCE_LABEL: Record<ProjectContextItem["source"], string> = {
   canva: "Canva",
   device: "Uploaded",
   drive: "Drive",
+  folder: "Folder",
   github: "GitHub",
   text: "Text",
 };

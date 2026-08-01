@@ -15,13 +15,11 @@ import { useCreateProjectMutation } from "@/features/projects/useCreateProject";
 import {
   EmptyFilteredState,
   EmptyState,
-  ProjectListRow,
 } from "@/features/projects/ui/ProjectCards";
 import { ProjectCardGrid } from "@/features/projects/ui/ProjectCardGrid";
 import { CreateProjectDialog } from "@/features/projects/ui/CreateProjectDialog";
 import { CreateProjectIssueDialog } from "@/features/projects/ui/CreateProjectIssueDialog";
 import { CreatePullRequestDialog } from "@/features/projects/ui/CreatePullRequestDialog";
-import { PROJECT_LIST_CONTAINER_CLASS } from "@/features/projects/ui/projectListRowStyles";
 import { hasLocalCheckout } from "@/features/projects/lib/projectLocalRepos";
 import {
   getProjectUpdatedAt,
@@ -33,11 +31,9 @@ import {
   type ProjectsFilter,
   type ProjectsRepositoryScope,
   type ProjectsSort,
-  type ProjectsViewMode,
   readStoredFilter,
   readStoredRepositoryScope,
   readStoredSort,
-  readStoredViewMode,
   uniqueRepositories,
   writeStoredFilter,
   writeStoredRepositoryScope,
@@ -52,7 +48,6 @@ import { normalizePubkey } from "@/shared/lib/pubkey";
 import { Button } from "@/shared/ui/button";
 import { ProjectsHeaderBar } from "./ProjectsHeaderBar";
 
-const MANY_PROJECTS_THRESHOLD = 12;
 export function ProjectsView() {
   const { goProject } = useAppNavigation();
   const { activeCommunity } = useCommunities();
@@ -122,14 +117,8 @@ export function ProjectsView() {
   const [createPullRequestOpen, setCreatePullRequestOpen] =
     React.useState(false);
   const createProjectMutation = useCreateProjectMutation();
-  const [storedViewMode] = React.useState<ProjectsViewMode | null>(() =>
-    readStoredViewMode(),
-  );
   const [sort, setSort] = React.useState<ProjectsSort>(() => readStoredSort());
   const [search, setSearch] = React.useState("");
-  const viewMode =
-    storedViewMode ??
-    (projects.length > MANY_PROJECTS_THRESHOLD ? "list" : "grid");
 
   const projectPubkeys = React.useMemo(
     () => [
@@ -305,10 +294,16 @@ export function ProjectsView() {
     );
   }
 
+  // Projects are blocks. There is no list view any more: the row layout it
+  // used carried commits, PRs and issue counts, which is a repository's
+  // summary and not a project's — and a stored viewMode from before the
+  // layout toggle was removed kept resurrecting it on machines that had once
+  // clicked it. Deleted rather than defaulted, so no stored preference can
+  // bring it back.
   const repositoryItems =
     visibleProjects.length === 0 ? (
       <EmptyFilteredState />
-    ) : viewMode === "grid" ? (
+    ) : (
       <ProjectCardGrid
         deleteDisabled={deleteProjectMutation.isPending}
         hasLocalCheckout={(project) =>
@@ -323,27 +318,6 @@ export function ProjectsView() {
         projects={visibleProjects}
         summaries={activitySummariesQuery.data}
       />
-    ) : (
-      <div className={PROJECT_LIST_CONTAINER_CLASS}>
-        {visibleProjects.map((project) => {
-          const summary = activitySummariesQuery.data?.[project.repoAddress];
-          return (
-            <ProjectListRow
-              canDelete={isProjectOwnedByCurrentUser(project, currentPubkey)}
-              deleteDisabled={deleteProjectMutation.isPending}
-              hasLocal={hasLocalCheckout(project, localRepoNames)}
-              key={project.id}
-              onDelete={handleDeleteProject}
-              onOpen={handleOpenProject}
-              onOpenTerminal={handleOpenTerminal}
-              people={projectPeople(project, summary)}
-              profiles={profiles}
-              project={project}
-              summary={summary}
-            />
-          );
-        })}
-      </div>
     );
 
   // Sorting lives in the header bar only. This row carried a second sort

@@ -14,6 +14,7 @@ import * as React from "react";
 
 export type ProjectContextSource =
   | "device"
+  | "folder"
   | "text"
   | "github"
   | "canva"

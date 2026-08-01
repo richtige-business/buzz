@@ -1,4 +1,4 @@
-import { FileUp, GitBranch, Plus, Type } from "lucide-react";
+import { FileUp, FolderUp, GitBranch, Plus, Type } from "lucide-react";
 import type * as React from "react";
 
 import type { ProjectContextSource } from "@/features/projects/useProjectWorkspace";
@@ -31,6 +31,10 @@ const ITEMS: ReadonlyArray<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { source: "device", label: "Upload from device", icon: FileUp },
+  // A folder is its own entry because one input element cannot offer both:
+  // webkitdirectory switches the OS picker into folder mode outright, so a
+  // single control would silently take one and refuse the other.
+  { source: "folder", label: "Upload folder", icon: FolderUp },
   { source: "text", label: "Add text content", icon: Type },
   { source: "github", label: "GitHub", icon: GitBranch },
 ];
