@@ -98,7 +98,7 @@ Module layout under `desktop/src-tauri/src/cortex_vault/`:
 
 | Module | Responsibility | Depends on |
 |---|---|---|
-| `parser.rs` | markdown bytes -> `ParsedDoc` (pure, no IO) | pulldown-cmark, serde_yaml |
+| `parser.rs` | markdown bytes -> `ParsedDoc` (pure, no IO) | regex, serde_yaml |
 | `schema.rs` | SQLite DDL, schema version, migration-by-rebuild | rusqlite |
 | `index.rs` | apply `ParsedDoc` batches to the DB, resolve links, run queries | schema.rs |
 | `scanner.rs` | walk vault, diff against `doc.mtime`/`doc.size`, drive `index` | parser, index |
@@ -111,10 +111,14 @@ temp directory.
 
 ### Dependencies
 
-Already present in `desktop/src-tauri/Cargo.toml`: `rusqlite` (bundled, 0.37),
-`notify-debouncer-full` (0.7). New: `pulldown-cmark` for markdown parsing and
-`serde_yaml` for frontmatter (if not already transitively available). No other
-new dependencies.
+**No new dependencies.** Everything needed is already in
+`desktop/src-tauri/Cargo.toml`: `rusqlite` (bundled, 0.37),
+`notify-debouncer-full` (0.7), `serde_yaml` (0.9), `regex` (1), `tempfile` (3).
+
+Markdown is parsed with a line scanner over `regex` rather than a CommonMark
+parser. Obsidian wikilinks and inline tags are not CommonMark anyway, and a
+line scanner yields the line numbers that `heading` and `link` need without
+extra bookkeeping.
 
 ### SQLite schema
 
@@ -178,7 +182,7 @@ CREATE TABLE heading (
 CREATE INDEX heading_doc ON heading(doc_id);
 
 CREATE VIRTUAL TABLE doc_fts USING fts5(
-  title, body, content=''            -- external-content-free; populated on index
+  title, body, doc_id UNINDEXED      -- a real table: delete by doc_id, no rowid bookkeeping
 );
 ```
 
