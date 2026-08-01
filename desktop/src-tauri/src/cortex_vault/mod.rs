@@ -10,9 +10,12 @@
 #![allow(dead_code)]
 
 pub mod parser;
+pub mod schema;
 
 #[cfg(test)]
 mod parser_tests;
+#[cfg(test)]
+mod schema_tests;
 
 /// Every failure that can leave this module.
 #[derive(Debug)]
