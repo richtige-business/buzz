@@ -25,8 +25,8 @@ import type {
 } from "@/shared/api/types";
 import { normalizePubkey } from "@/shared/lib/pubkey";
 import {
+  reconcileStarter,
   SUPERSEDED_STARTER_NAMES,
-  starterIdentityUpdate,
 } from "./welcomeStarterReconcile.ts";
 
 export const WELCOME_GUIDE_AGENT_NAME = "Conductor";
@@ -341,26 +341,33 @@ async function provisionWelcomeTeam(
     if (!persona) {
       throw new Error(`${starter.name} agent not found.`);
     }
+    const existing = pickWelcomeTeamStarterAgentForRelay(
+      existingAgents,
+      starter,
+      relayUrl,
+    );
+
+    const { personaUpdate, instanceUpdate } = reconcileStarter(
+      persona,
+      existing
+        ? { name: existing.name, systemPrompt: existing.systemPrompt }
+        : null,
+      starter,
+      SUPERSEDED_STARTER_NAMES,
+      [LEGACY_WELCOME_GUIDE_SYSTEM_PROMPT],
+    );
 
     // The persona is authoritative and the managed instance below is only a
     // copy of it. Converge the persona first: writing only the instance would
     // leave the relay-published persona under its old identity, and the next
     // agent created from it would be born with that stale name and prompt.
-    if (persona.isBuiltIn) {
-      const personaUpdate = starterIdentityUpdate(
-        { name: persona.displayName, systemPrompt: persona.systemPrompt },
-        starter,
-        SUPERSEDED_STARTER_NAMES,
-        [LEGACY_WELCOME_GUIDE_SYSTEM_PROMPT],
-      );
-      if (personaUpdate) {
-        persona = await updatePersona({
-          id: persona.id,
-          displayName: personaUpdate.name ?? persona.displayName,
-          systemPrompt: personaUpdate.systemPrompt ?? persona.systemPrompt,
-        });
-        personasById.set(persona.id, persona);
-      }
+    if (personaUpdate) {
+      persona = await updatePersona({
+        id: persona.id,
+        displayName: personaUpdate.name ?? persona.displayName,
+        systemPrompt: personaUpdate.systemPrompt ?? persona.systemPrompt,
+      });
+      personasById.set(persona.id, persona);
     }
 
     const desired = await buildWelcomeStarterCreateInput(
@@ -370,25 +377,14 @@ async function provisionWelcomeTeam(
       globalConfig.preferred_runtime,
       relayUrl,
     );
-    const existing = pickWelcomeTeamStarterAgentForRelay(
-      existingAgents,
-      starter,
-      relayUrl,
-    );
     if (existing) {
       const runtimeUpdate = welcomeStarterRuntimeUpdate(existing, desired);
-      const instanceIdentityUpdate = starterIdentityUpdate(
-        { name: existing.name, systemPrompt: existing.systemPrompt },
-        starter,
-        SUPERSEDED_STARTER_NAMES,
-        [LEGACY_WELCOME_GUIDE_SYSTEM_PROMPT],
-      );
       const mergedUpdate: UpdateManagedAgentInput | null =
-        runtimeUpdate || instanceIdentityUpdate
+        runtimeUpdate || instanceUpdate
           ? {
               pubkey: existing.pubkey,
               ...runtimeUpdate,
-              ...instanceIdentityUpdate,
+              ...instanceUpdate,
             }
           : null;
       agents.push(
