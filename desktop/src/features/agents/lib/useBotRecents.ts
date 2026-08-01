@@ -5,9 +5,13 @@ import type { AgentPersona } from "@/shared/api/types";
 const STORAGE_KEY = "buzz:bot-recents";
 const MAX_RECENTS = 8;
 
-// Default persona display names to seed the list when empty.
-// These are resolved to IDs by the consumer.
-export const DEFAULT_PERSONA_NAMES = ["Conductor", "Research", "Builder"] as const;
+// Persona IDs seeded into the quick-bot list when the user has no recents.
+// IDs, not display names: names are renameable, these coordinates are not.
+export const DEFAULT_PERSONA_IDS = [
+  "builtin:fizz",
+  "builtin:honey",
+  "builtin:bumble",
+] as const;
 
 export function pickQuickBotPersonas(
   personas: readonly AgentPersona[],
@@ -36,16 +40,12 @@ export function pickQuickBotPersonas(
     addPersona(personas.find((persona) => persona.id === id));
   }
 
-  for (const name of DEFAULT_PERSONA_NAMES) {
+  for (const personaId of DEFAULT_PERSONA_IDS) {
     if (resolved.length >= maxCount) {
       break;
     }
 
-    addPersona(
-      personas.find(
-        (persona) => persona.displayName.toLowerCase() === name.toLowerCase(),
-      ),
-    );
+    addPersona(personas.find((persona) => persona.id === personaId));
   }
 
   for (const persona of personas) {
