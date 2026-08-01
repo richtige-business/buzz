@@ -291,11 +291,18 @@ test("existing Welcome starter needs no update when runtime already matches", ()
 
 test("welcome team starter definitions and role identities are stable", () => {
   assert.equal(WELCOME_TEAM_ID, "builtin-team:welcome");
-  assert.deepEqual(WELCOME_TEAM_STARTERS, [
-    { name: "Fizz", personaId: "builtin:fizz", role: "lead" },
-    { name: "Honey", personaId: "builtin:honey", role: "teammate" },
-    { name: "Bumble", personaId: "builtin:bumble", role: "teammate" },
-  ]);
+  assert.deepEqual(
+    WELCOME_TEAM_STARTERS.map(({ name, personaId, role }) => ({
+      name,
+      personaId,
+      role,
+    })),
+    [
+      { name: "Conductor", personaId: "builtin:fizz", role: "lead" },
+      { name: "Research", personaId: "builtin:honey", role: "teammate" },
+      { name: "Builder", personaId: "builtin:bumble", role: "teammate" },
+    ],
+  );
 });
 
 test("starter matching ignores user agents with a Welcome persona", () => {

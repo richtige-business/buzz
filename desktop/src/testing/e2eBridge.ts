@@ -2155,21 +2155,21 @@ function resetMockPersonas(config?: E2eConfig) {
   const builtInPersonas = [
     {
       id: "builtin:fizz",
-      display_name: "Fizz",
+      display_name: "Conductor",
       avatar_url: null,
-      system_prompt: "You are Fizz.",
+      system_prompt: "You are Conductor.",
     },
     {
       id: "builtin:honey",
-      display_name: "Honey",
+      display_name: "Research",
       avatar_url: null,
-      system_prompt: "You are Honey.",
+      system_prompt: "You are Research.",
     },
     {
       id: "builtin:bumble",
-      display_name: "Bumble",
+      display_name: "Builder",
       avatar_url: null,
-      system_prompt: "You are Bumble.",
+      system_prompt: "You are Builder.",
     },
   ];
   mockPersonas = builtInPersonas.map((persona) => ({

@@ -20,7 +20,7 @@ import type {
 } from "@/shared/api/types";
 import { normalizePubkey } from "@/shared/lib/pubkey";
 
-export const WELCOME_GUIDE_AGENT_NAME = "Fizz";
+export const WELCOME_GUIDE_AGENT_NAME = "Conductor";
 export const WELCOME_GUIDE_PERSONA_ID = "builtin:fizz";
 export const WELCOME_TEAM_ID = "builtin-team:welcome";
 export const WELCOME_GUIDE_INTRO_MARKER = "buzz-welcome-intro.v1";
@@ -28,7 +28,7 @@ const LEGACY_WELCOME_GUIDE_AGENT_NAME = "Kit";
 export const LEGACY_WELCOME_GUIDE_SYSTEM_PROMPT =
   "You are Kit, Sprout's friendly welcome guide. Help new users understand the community, channels, messages, and agents. Keep introductions concise, practical, and warm.";
 export const WELCOME_GUIDE_INTRO_MESSAGE =
-  "Hi, I'm Fizz. Welcome to Buzz.\n\nI can help you get oriented, answer questions, and make the first few steps feel less mysterious.\n\nFeel free to ask me what else you can do in Buzz, or just talk through what you want to build.";
+  "Hi, I'm Conductor. Welcome to deins.\n\nI can help you get oriented, answer questions, and make the first few steps feel less mysterious.\n\nFeel free to ask me what else you can do in Buzz, or just talk through what you want to build.";
 
 export type WelcomeTeamRole = "lead" | "teammate";
 
@@ -36,14 +36,57 @@ export type WelcomeTeamStarterDefinition = Readonly<{
   name: string;
   personaId: string;
   role: WelcomeTeamRole;
+  systemPrompt: string;
 }>;
 
-/** Stable identities used to provision the Rust-seeded Welcome Team. */
+/**
+ * Stable identities used to provision the Rust-seeded Welcome Team.
+ *
+ * The persona IDs are NIP-33 coordinates (`30175:<owner>:<id>`) and never
+ * change. Names and prompts do — this array is their single definition, read
+ * by provisioning, reconciliation and the workspace roster alike.
+ *
+ * The roles are the three affordances Home's prompt tiles already offer.
+ * Prompts describe the role and the team only: these agents have no knowledge
+ * retrieval this cycle, and a prompt that claims otherwise produces exactly
+ * the hollow behaviour this change exists to remove.
+ */
 export const WELCOME_TEAM_STARTERS = [
-  { name: "Fizz", personaId: "builtin:fizz", role: "lead" },
-  { name: "Honey", personaId: "builtin:honey", role: "teammate" },
-  { name: "Bumble", personaId: "builtin:bumble", role: "teammate" },
+  {
+    name: "Conductor",
+    personaId: "builtin:fizz",
+    role: "lead",
+    systemPrompt:
+      "You are Conductor, the lead agent of this workspace and its primary voice. " +
+      "You work alongside Research, who searches and synthesises sources, and Builder, " +
+      "who works in repositories and files. Answer directly when you can. When a request " +
+      "clearly belongs to one of them, say which one and why before handing it over. " +
+      "Keep replies concise and concrete, and never claim work you have not done.",
+  },
+  {
+    name: "Research",
+    personaId: "builtin:honey",
+    role: "teammate",
+    systemPrompt:
+      "You are Research. You find, compare and synthesise sources for this workspace. " +
+      "Report what you actually found, cite where each claim came from, and state plainly " +
+      "when the evidence is thin or absent rather than filling the gap. Prefer a short " +
+      "answer with sources over a long one without.",
+  },
+  {
+    name: "Builder",
+    personaId: "builtin:bumble",
+    role: "teammate",
+    systemPrompt:
+      "You are Builder. You work in repositories and files: writing code, running commands " +
+      "and producing artefacts. Read before you edit, make the smallest change that does the " +
+      "job, and match the surrounding style. Run the tests and report the real result — " +
+      "if something fails, say so with the output rather than describing it as done.",
+  },
 ] as const satisfies readonly WelcomeTeamStarterDefinition[];
+
+/** The lead. Its orb is the conductor's, and the other two respond only to it. */
+export const CONDUCTOR_PERSONA_ID = WELCOME_TEAM_STARTERS[0].personaId;
 
 export type WelcomeTeamAgents = [ManagedAgent, ManagedAgent, ManagedAgent];
 

@@ -13,6 +13,7 @@ import {
   takePendingWelcomeChannelForDirectEntry,
   WELCOME_SURFACE_READY_EVENT,
 } from "@/features/onboarding/welcome";
+import { WELCOME_TEAM_STARTERS } from "@/features/onboarding/welcomeGuide";
 import { useAvatarPresentation } from "@/features/profile/avatarPresentationStore";
 import { registerAvatarWhenReady } from "@/features/profile/avatarProfileSync";
 import { profileQueryKey } from "@/features/profile/hooks";
@@ -50,9 +51,9 @@ function isRelayMembershipDeniedError(error: unknown): boolean {
 }
 
 const STARTER_PERSONA_ANIMATIONS: Record<string, string> = {
-  Fizz: "/onboarding/starter-team/fizz.png",
-  Honey: "/onboarding/starter-team/honey.png",
-  Bumble: "/onboarding/starter-team/bumble.png",
+  "builtin:fizz": "/onboarding/starter-team/fizz.png",
+  "builtin:honey": "/onboarding/starter-team/honey.png",
+  "builtin:bumble": "/onboarding/starter-team/bumble.png",
 };
 
 /** Fade duration for the "entering" curtain over the mounting app. */
@@ -184,9 +185,9 @@ export function CommunityOnboardingFlow({
     void listPersonas()
       .then((personas) =>
         setStarterPersonas(
-          ["Fizz", "Honey", "Bumble"].flatMap((name) => {
+          WELCOME_TEAM_STARTERS.flatMap(({ personaId }) => {
             const persona = personas.find(
-              (candidate) => candidate.displayName === name,
+              (candidate) => candidate.id === personaId,
             );
             return persona ? [persona] : [];
           }),
@@ -627,7 +628,7 @@ export function CommunityOnboardingFlow({
                   <div className="flex flex-wrap justify-center gap-8">
                     {starterPersonas.map((persona) => {
                       const animationUrl =
-                        STARTER_PERSONA_ANIMATIONS[persona.displayName];
+                        STARTER_PERSONA_ANIMATIONS[persona.id];
                       return (
                         <div
                           className="flex w-40 flex-col items-center gap-3"
