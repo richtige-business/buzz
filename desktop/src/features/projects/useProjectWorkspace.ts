@@ -24,6 +24,10 @@ export type ProjectContextItem = {
   label: string;
   source: ProjectContextSource;
   addedAt: number;
+  /** Pasted text, or a note about the file. Absent for plain references. */
+  body?: string;
+  /** Byte size, when the item came from a real file. */
+  size?: number;
 };
 
 export type ScheduledApproval = "manual" | "automatic" | "skip";
@@ -37,16 +41,31 @@ export type ProjectScheduledTask = {
   createdAt: number;
 };
 
+/**
+ * A task briefed from the composer.
+ *
+ * Recorded, not answered. No model is connected to a project yet, and
+ * inventing a reply would be the worst thing this screen could do — so the
+ * brief is kept and shown, and the absence of an answer stays visible.
+ */
+export type ProjectTask = {
+  id: string;
+  prompt: string;
+  createdAt: number;
+};
+
 export type ProjectWorkspaceState = {
   instructions: string;
   context: readonly ProjectContextItem[];
   scheduled: readonly ProjectScheduledTask[];
+  tasks: readonly ProjectTask[];
 };
 
 const EMPTY: ProjectWorkspaceState = {
   instructions: "",
   context: [],
   scheduled: [],
+  tasks: [],
 };
 
 const storageKey = (projectId: string) => `buzz.project.workspace.${projectId}`;
@@ -61,6 +80,7 @@ function read(projectId: string): ProjectWorkspaceState {
         typeof parsed.instructions === "string" ? parsed.instructions : "",
       context: Array.isArray(parsed.context) ? parsed.context : [],
       scheduled: Array.isArray(parsed.scheduled) ? parsed.scheduled : [],
+      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
     };
   } catch {
     // A malformed entry must not take the screen down with it.
@@ -143,8 +163,28 @@ export function useProjectWorkspace(projectId: string) {
     [state, update],
   );
 
+  const addTask = React.useCallback(
+    (prompt: string) =>
+      update({
+        ...state,
+        tasks: [
+          { createdAt: Date.now(), id: crypto.randomUUID(), prompt },
+          ...state.tasks,
+        ],
+      }),
+    [state, update],
+  );
+
+  const removeTask = React.useCallback(
+    (id: string) =>
+      update({ ...state, tasks: state.tasks.filter((task) => task.id !== id) }),
+    [state, update],
+  );
+
   return {
     ...state,
+    addTask,
+    removeTask,
     addContext,
     addScheduled,
     removeContext,

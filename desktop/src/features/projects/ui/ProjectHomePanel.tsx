@@ -1,10 +1,12 @@
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, X } from "lucide-react";
 import * as React from "react";
 
 import {
   type ProjectContextSource,
   useProjectWorkspace,
 } from "@/features/projects/useProjectWorkspace";
+import { Button } from "@/shared/ui/button";
+import { ProjectContextDialog } from "./ProjectContextDialog";
 import { ProjectContextRail } from "./ProjectContextRail";
 import { ProjectInstructionsDialog } from "./ProjectInstructionsDialog";
 import { ProjectScheduledTaskDialog } from "./ProjectScheduledTaskDialog";
@@ -31,21 +33,34 @@ export function ProjectHomePanel({
   const [instructionsOpen, setInstructionsOpen] = React.useState(false);
   const [scheduledOpen, setScheduledOpen] = React.useState(false);
 
-  // Named on the spot rather than through a file picker. The reference opens a
-  // system dialog here; wiring one means deciding where the bytes live, and
-  // that is the relay question this step deliberately defers. Naming the
-  // source keeps the list real and honest about what it is.
-  const handleAddContext = React.useCallback(
-    (source: ProjectContextSource) => {
-      const prompts: Record<ProjectContextSource, string> = {
-        canva: "Which Canva design should this project reference?",
-        device: "Name the file you want this project to reference",
-        drive: "Which Drive document should this project reference?",
-        github: "Which repository or path should this project reference?",
-        text: "Give this text a name",
-      };
-      const label = globalThis.prompt(prompts[source])?.trim();
-      if (label) workspace.addContext({ label, source });
+  const [contextSource, setContextSource] = React.useState<Exclude<
+    ProjectContextSource,
+    "device"
+  > | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  // "Upload from device" opens the real OS picker through a hidden file input.
+  // This used to call window.prompt, which WKWebView ignores outright — the
+  // menu looked wired and did nothing.
+  const handlePickSource = React.useCallback((source: ProjectContextSource) => {
+    if (source === "device") {
+      fileInputRef.current?.click();
+      return;
+    }
+    setContextSource(source);
+  }, []);
+
+  const handleFiles = React.useCallback(
+    (files: FileList | null) => {
+      for (const file of Array.from(files ?? [])) {
+        workspace.addContext({
+          label: file.name,
+          size: file.size,
+          source: "device",
+        });
+      }
+      // Reset so picking the same file twice still fires a change event.
+      if (fileInputRef.current) fileInputRef.current.value = "";
     },
     [workspace],
   );
@@ -53,26 +68,85 @@ export function ProjectHomePanel({
   return (
     <div className="grid gap-5 px-6 py-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="flex min-h-[24rem] flex-col">
-        <ProjectTaskComposer onSubmit={onStartTask} />
+        <ProjectTaskComposer
+          onSubmit={(prompt) => {
+            workspace.addTask(prompt);
+            onStartTask?.(prompt);
+          }}
+        />
 
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
-          <MessageCircle className="size-7 text-muted-foreground/70" />
-          <p className="max-w-[28rem] text-muted-foreground text-sm leading-relaxed">
-            Give the project a task and it&apos;ll pick up your project context
-            automatically.
-          </p>
-        </div>
+        {workspace.tasks.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
+            <MessageCircle className="size-7 text-muted-foreground/70" />
+            <p className="max-w-[28rem] text-muted-foreground text-sm leading-relaxed">
+              Give the project a task and it&apos;ll pick up your project
+              context automatically.
+            </p>
+          </div>
+        ) : (
+          <ul className="mt-4 space-y-2">
+            {workspace.tasks.map((task) => (
+              <li
+                className="buzz-glass group/task flex items-start gap-3 rounded-xl border-0 px-4 py-3"
+                key={task.id}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-foreground text-sm leading-5">
+                    {task.prompt}
+                  </span>
+                  {/* Says what actually happened. No agent is connected to a
+                      project yet, and a spinner or a fake reply here would be
+                      the screen lying about its own state. */}
+                  <span className="mt-0.5 block text-2xs text-muted-foreground">
+                    Briefed · waiting for an agent to be connected
+                  </span>
+                </span>
+                <Button
+                  aria-label={`Remove task ${task.prompt}`}
+                  className="size-6 shrink-0 rounded-full text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover/task:opacity-100"
+                  onClick={() => workspace.removeTask(task.id)}
+                  size="icon"
+                  type="button"
+                  variant="ghost"
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <ProjectContextRail
         context={workspace.context}
         instructions={workspace.instructions}
-        onAddContext={handleAddContext}
+        onAddContext={handlePickSource}
         onAddScheduled={() => setScheduledOpen(true)}
         onEditInstructions={() => setInstructionsOpen(true)}
         onRemoveContext={workspace.removeContext}
         onRemoveScheduled={workspace.removeScheduled}
         scheduled={workspace.scheduled}
+      />
+
+      <input
+        accept="*/*"
+        className="hidden"
+        multiple
+        onChange={(event) => handleFiles(event.target.files)}
+        ref={fileInputRef}
+        type="file"
+      />
+
+      <ProjectContextDialog
+        onOpenChange={(open) => {
+          if (!open) setContextSource(null);
+        }}
+        onSave={({ body, label }) => {
+          if (contextSource) {
+            workspace.addContext({ body, label, source: contextSource });
+          }
+        }}
+        source={contextSource}
       />
 
       <ProjectInstructionsDialog
