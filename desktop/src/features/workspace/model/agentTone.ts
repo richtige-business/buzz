@@ -10,7 +10,7 @@
 export const CONDUCTOR_TONE = "#9270b7";
 
 /** The reference's own per-role assignments for the starter team. */
-const REFERENCE_TONES: Record<string, string> = {
+const REFERENCE_TONES: Partial<Record<string, string>> = {
   "builtin:honey": "#5d9eb5",
   "builtin:bumble": "#7aa276",
 };
