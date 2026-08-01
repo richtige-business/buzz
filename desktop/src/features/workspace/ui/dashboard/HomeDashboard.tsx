@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 
+import { useProfileQuery } from "@/features/profile/hooks";
 import { findWorkspaceAgent } from "@/features/workspace/model/workspaceAgents";
 import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import {
@@ -46,6 +47,23 @@ const PROMPTS = [
 ] as const;
 
 /**
+ * Greeting by time of day.
+ *
+ * Every reference in the scan opens with the user's name and a sentence of
+ * state — Midday's "Good morning, Sam" over the balance, Copilot's "Nice to
+ * see you, Alex". What none of them has is a presence: they greet in text, and
+ * nobody is there. Here the orb is already breathing when the screen arrives,
+ * so its rate reports whether work happened overnight before a word is read.
+ * The sentence names what the breath cannot: which work, and how much.
+ */
+function greetingForHour(hour: number): string {
+  if (hour < 5) return "Still up";
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+/**
  * Home — the personal command centre.
  *
  * The active agent's orb sits large and centred with the dashboard's widgets
@@ -56,6 +74,16 @@ export function HomeDashboard() {
   const { activeAgentId, startChat } = useWorkspaceShell();
   const agent = findWorkspaceAgent(activeAgentId);
   const tone = agent?.tone ?? "#9270b7";
+  // The greeting addresses the person, not the agent. Reading agent.name here
+  // would have produced "Good morning, Fizz" — greeting the workspace on the
+  // user's behalf.
+  const profileQuery = useProfileQuery();
+  // A user with no profile name falls back to their npub, and "Good morning,
+  // npub1abc…" is worse than no name at all — so a key is treated as absent.
+  const profileName = profileQuery.data?.displayName?.trim() ?? "";
+  const firstName = /^npub1/i.test(profileName)
+    ? ""
+    : (profileName.split(/\s+/)[0] ?? "");
 
   // The conversation pops over the workspace instead of navigating away, so
   // the dashboard stays visible underneath and the hero orb can fly into the
@@ -71,7 +99,7 @@ export function HomeDashboard() {
           <div className="mx-auto mb-4 grid w-full max-w-2xl grid-cols-3 gap-2.5">
             {PROMPTS.map((prompt) => (
               <button
-                className="rounded-xl border border-border bg-card/60 p-3 text-left transition-colors hover:bg-card"
+                className="buzz-glass buzz-glass-interactive buzz-press buzz-press-surface rounded-xl border-0 p-3 text-left"
                 data-testid="workspace-prompt"
                 key={prompt.title}
                 onClick={() => openPersonalChat(prompt.title)}
@@ -98,11 +126,20 @@ export function HomeDashboard() {
       }
       kicker="Personal workspace"
       orbTone={tone}
-      title="What should we work on?"
+      subtitle="Three automations ran overnight and five actions are waiting for you."
+      title={
+        firstName
+          ? `${greetingForHour(new Date().getHours())}, ${firstName}`
+          : greetingForHour(new Date().getHours())
+      }
       widgetOptions={WIDGET_OPTIONS}
     >
-      <div className="mt-8 grid grid-cols-[1fr_auto_1fr] items-center gap-8">
-        <div className="flex flex-col gap-3">
+      {/* Three columns only when there is room for them. Below that the orb
+          keeps its fixed 196px while the flanking columns collapse to ~110px,
+          which wraps every card headline onto four lines. Stack instead: orb
+          first, because it is the subject. */}
+      <div className="mt-8 flex flex-col items-center gap-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-8">
+        <div className="flex w-full flex-col gap-3">
           <WorkspaceInsightCard
             body="Three drafts and two agent actions are waiting for your review before they go out."
             eyebrow="Needs attention"
@@ -134,12 +171,12 @@ export function HomeDashboard() {
         </div>
 
         <WorkspaceOrbSlot
-          className="size-[196px]"
+          className="order-first size-[196px] lg:order-none"
           id="dashboard"
           testId="workspace-hero-orb"
         />
 
-        <div className="flex flex-col gap-3">
+        <div className="flex w-full flex-col gap-3">
           <WorkspaceInsightCard
             body="Your conductor prepares tomorrow morning's briefing and two scheduled runs overnight."
             eyebrow="Agent activity"
