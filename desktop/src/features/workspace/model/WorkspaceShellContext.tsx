@@ -3,7 +3,6 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { attachManagedAgentToChannel } from "@/features/agents/channelAgents";
 import { channelsQueryKey, upsertCachedChannel } from "@/features/channels/hooks";
-import { CONDUCTOR_PERSONA_ID } from "@/features/onboarding/welcomeGuide";
 import {
   createChannel,
   listManagedAgents,
@@ -91,7 +90,7 @@ export function WorkspaceShellProvider({
   const [area, setAreaState] = React.useState<WorkspaceArea>("home");
   const queryClient = useQueryClient();
   const [activeAgentId, setActiveAgentId] =
-    React.useState<string>(CONDUCTOR_PERSONA_ID);
+    React.useState<string>("");
   const [activeApp, setActiveApp] = React.useState<string | null>(null);
   const [resourceScope, setResourceScope] =
     React.useState<ResourceScope>("home");
