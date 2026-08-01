@@ -11,12 +11,15 @@
 
 pub mod index;
 pub mod parser;
+pub mod queries;
 pub mod schema;
 
 #[cfg(test)]
 mod index_tests;
 #[cfg(test)]
 mod parser_tests;
+#[cfg(test)]
+mod queries_tests;
 #[cfg(test)]
 mod schema_tests;
 
