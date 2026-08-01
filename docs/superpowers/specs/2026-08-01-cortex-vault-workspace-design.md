@@ -361,20 +361,33 @@ The vault is a foreign, moving resource. Every failure stays local.
 - Tree assembly from index rows, including anchor suppression.
 - Pane/tab reducer: open, split, close, focus, restore from persistence.
 
-**Performance gate.** A benchmark against the real Cortex (622 documents) with
-fixed budgets, run in CI as a regression guard:
+**Performance gate.** `desktop/tests/e2e/cortex-perf.spec.ts` runs against a
+mock vault of 622 documents whose first brain holds 600, so the virtualization
+claim is measured rather than asserted.
 
-| Measurement | Budget |
-|---|---|
-| Cold start to interactive tree (warm index) | < 300 ms |
-| Cold start to interactive tree (empty index, full scan) | < 2 s |
-| Delta after single-file change, end to end | < 100 ms |
-| Explorer scroll, frame time at 622 documents | < 16 ms |
-| Open a document (uncached) | < 120 ms |
+| Measurement | Gate | Status |
+|---|---|---|
+| Route entry to interactive tree | < 3 s wall clock | enforced in CI |
+| DOM rows with 600 documents expanded | < 80 | enforced in CI |
+| DOM rows after scrolling 4000 px | < 80 | enforced in CI |
+| Click to painted document | < 1 s wall clock | enforced in CI |
+| Breadcrumb contains no path fragment | exact match on the brain title | enforced in CI |
 
-The first task of the implementation plan measures the current implementation
-against these same five metrics, so the improvement is documented rather than
-asserted.
+These are wall-clock ceilings measured through Playwright, which includes
+navigation and mock-IPC overhead. They catch a regression of the kind this
+rebuild exists to prevent — a tree that renders every row, or a document open
+that walks the corpus — but they are looser than the per-operation budgets
+originally drafted here.
+
+**Still to measure in-app**, with a DevTools recording against the real vault
+once the screen has been used: cold start against a warm SQLite index, delta
+latency after a single-file change, explorer scroll frame time, and peak JS
+heap. Record them in `docs/superpowers/plans/2026-08-01-cortex-baseline.md`
+next to the pre-rebuild numbers.
+
+The measured pre-rebuild baseline is in that same file: reading the real vault
+took 2.4–4.0 s on a full disk and 24 ms once 27 GB were freed — the finding
+that vault I/O was never the bottleneck.
 
 ---
 
