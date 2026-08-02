@@ -297,7 +297,6 @@ fn refresh_builtin_agent_avatars_updates_uploaded_media_urls() {
     assert_eq!(migrated[3]["updated_at"], "before");
 }
 
-
 #[test]
 fn refresh_builtin_agent_avatars_recognises_every_superseded_generation() {
     use sha2::{Digest as _, Sha256};
