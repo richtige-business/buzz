@@ -58,6 +58,7 @@ export function AgentTerminalChat({
   composer,
   variant = "page",
   onClose,
+  onSend,
 }: {
   /** Temporary view state while the real channel is being created. */
   chat?: { agentId?: string; turns?: readonly ChatTurn[] };
@@ -78,6 +79,7 @@ export function AgentTerminalChat({
    */
   variant?: "page" | "overlay";
   onClose?: () => void;
+  onSend?: (content: string) => Promise<boolean>;
 }) {
   const shell = useOptionalWorkspaceShell();
   const { agents } = useWorkspaceAgents();
@@ -305,6 +307,7 @@ export function AgentTerminalChat({
               <div className="mt-[22px] shrink-0">
                 <WorkspaceComposer
                   className="max-w-none"
+                  onSubmit={onSend}
                   placeholder={`Message ${agent?.name ?? "your agent"} …`}
                   testId="terminal-composer"
                   tools={CHAT_COMPOSER_TOOLS}

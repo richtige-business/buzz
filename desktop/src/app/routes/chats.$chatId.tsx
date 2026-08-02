@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { useChannelsQuery } from "@/features/channels/hooks";
+import { useSendMessageMutation } from "@/features/messages/hooks";
 import { isPersonalAgentConversation } from "@/features/workspace/model/personalAgentConversations";
 import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
 import { AgentTerminalChat } from "@/features/workspace/ui/chat/AgentTerminalChat";
+import { useIdentityQuery } from "@/shared/api/hooks";
 
 export const Route = createFileRoute("/chats/$chatId")({
   component: ChatRouteComponent,
@@ -18,6 +20,7 @@ function ChatRouteComponent() {
   const { chatId } = Route.useParams();
   const channelsQuery = useChannelsQuery();
   const { agents, conductor } = useWorkspaceAgents();
+  const identityQuery = useIdentityQuery();
   const channel = (channelsQuery.data ?? []).find(
     (candidate) => candidate.id === chatId,
   );
@@ -36,6 +39,7 @@ function ChatRouteComponent() {
         (pubkey) => pubkey.toLowerCase() === candidate.pubkey.toLowerCase(),
       ),
     ) ?? conductor;
+  const sendMessage = useSendMessageMutation(channel, identityQuery.data);
   const chat = {
     id: channel.id,
     title: channel.name,
@@ -46,5 +50,23 @@ function ChatRouteComponent() {
 
   // Remount per chat so composer and window state do not leak across
   // conversations.
-  return <AgentTerminalChat channel={channel} chat={chat} key={chat.id} />;
+  return (
+    <AgentTerminalChat
+      channel={channel}
+      chat={chat}
+      key={chat.id}
+      onSend={async (content) => {
+        try {
+          await sendMessage.mutateAsync({
+            targetChannel: channel,
+            content,
+            mentionPubkeys: agent ? [agent.pubkey] : [],
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      }}
+    />
+  );
 }
