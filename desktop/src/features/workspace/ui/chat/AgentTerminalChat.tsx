@@ -21,11 +21,6 @@ import {
   useChannelMessagesQuery,
   useChannelSubscription,
 } from "@/features/messages/hooks";
-import type {
-  ChatToolCall,
-  ChatTurn,
-  WorkspaceChat,
-} from "@/features/workspace/model/workspaceChats";
 import type { Channel, RelayEvent } from "@/shared/api/types";
 import { KIND_AGENT_TOOL_ACTIVITY } from "@/shared/constants/kinds";
 import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
@@ -64,7 +59,8 @@ export function AgentTerminalChat({
   variant = "page",
   onClose,
 }: {
-  chat: WorkspaceChat;
+  /** Temporary view state while the real channel is being created. */
+  chat?: { agentId?: string; turns?: readonly ChatTurn[] };
   /** A real personal-agent channel. Fixture turns remain route-only fallback. */
   channel?: Channel | null;
   /**
@@ -85,7 +81,7 @@ export function AgentTerminalChat({
 }) {
   const shell = useOptionalWorkspaceShell();
   const { agents } = useWorkspaceAgents();
-  const agent = agents.find((entry) => entry.id === chat.agentId);
+  const agent = agents.find((entry) => entry.id === chat?.agentId);
   const tone = agent?.tone ?? CONDUCTOR_TONE;
   const isCanvas = shell?.conversationMode === "canvas";
   const isOverlay = variant === "overlay";
@@ -106,7 +102,7 @@ export function AgentTerminalChat({
   const messagesQuery = useChannelMessagesQuery(channel);
   const turns = React.useMemo<readonly ChatTurn[]>(() => {
     if (!channel) {
-      return chat.turns;
+      return chat?.turns ?? [];
     }
     const agentPubkey = agent?.pubkey.toLowerCase();
     return (messagesQuery.data ?? [])
@@ -119,7 +115,7 @@ export function AgentTerminalChat({
             }
           : { role: "user" as const, text: event.content },
       );
-  }, [agent?.pubkey, channel, chat.turns, messagesQuery.data]);
+  }, [agent?.pubkey, channel, chat?.turns, messagesQuery.data]);
   const durableToolActivities = React.useMemo(
     () =>
       (messagesQuery.data ?? [])
@@ -384,6 +380,31 @@ type DurableToolActivity = {
   status: string;
   result: string;
 };
+
+type ChatToolCall =
+  | {
+      kind: "search";
+      title: string;
+      meta: string;
+      duration: string;
+      sources: readonly string[];
+      extraSources?: number;
+    }
+  | {
+      kind: "edit";
+      title: string;
+      added: number;
+      removed: number;
+      diff: readonly { sign: "+" | "-"; code: string }[];
+    }
+  | { kind: "document"; title: string; meta: string };
+
+type ChatTurn =
+  | { role: "user"; text: string }
+  | {
+      role: "agent";
+      blocks: readonly (ChatToolCall | { kind: "text"; text: string })[];
+    };
 
 function parseDurableToolActivity(
   event: RelayEvent,
