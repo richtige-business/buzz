@@ -204,7 +204,8 @@ export const MessageRow = React.memo(
       isTerminalFrame &&
       Boolean(message.pubkey) &&
       Boolean(ownPubkey) &&
-      normalizePubkey(message.pubkey ?? "") === normalizePubkey(ownPubkey ?? "");
+      normalizePubkey(message.pubkey ?? "") ===
+        normalizePubkey(ownPubkey ?? "");
 
     const isKnownAgentPubkey = React.useCallback(
       (pubkey: string) => {
