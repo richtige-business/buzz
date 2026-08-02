@@ -6,6 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 const MAX_RESULT_CHARS: usize = 1_000;
+const MAX_TOOL_CALL_ID_CHARS: usize = 256;
+const MAX_TITLE_CHARS: usize = 160;
 
 /// A member-visible terminal summary of a single channel-scoped tool call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +38,28 @@ impl AgentToolActivity {
             status: status.into(),
             result: redact_result(result.as_ref()),
         }
+    }
+
+    /// Rejects payloads that did not pass through the safe terminal-summary
+    /// constructor before a relay persists them.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.tool_call_id.trim().is_empty()
+            || self.tool_call_id.chars().count() > MAX_TOOL_CALL_ID_CHARS
+        {
+            return Err("tool_call_id must be non-empty and bounded".to_string());
+        }
+        if self.title.trim().is_empty() || self.title.chars().count() > MAX_TITLE_CHARS {
+            return Err("title must be non-empty and bounded".to_string());
+        }
+        if !matches!(self.status.as_str(), "completed" | "failed") {
+            return Err("status must be completed or failed".to_string());
+        }
+        if self.result.chars().count() > MAX_RESULT_CHARS
+            || self.result != redact_result(&self.result)
+        {
+            return Err("result must be bounded and redacted".to_string());
+        }
+        Ok(())
     }
 }
 
@@ -74,5 +98,20 @@ mod tests {
 
         assert!(!activity.result.contains("super-secret-value"));
         assert_eq!(activity.status, "completed");
+    }
+
+    #[test]
+    fn validation_rejects_non_terminal_or_unredacted_payloads() {
+        let mut activity = AgentToolActivity::new("call-1", "Read file", "completed", "safe");
+        activity.status = "running".to_string();
+        assert!(activity.validate().is_err());
+
+        activity.status = "completed".to_string();
+        activity.result = "token=super-secret-value".to_string();
+        assert!(activity.validate().is_err());
+
+        activity.result = "safe".to_string();
+        activity.tool_call_id.clear();
+        assert!(activity.validate().is_err());
     }
 }

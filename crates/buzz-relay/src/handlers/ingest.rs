@@ -10,6 +10,7 @@ use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
 use buzz_auth::Scope;
+use buzz_core::agent_tool_activity::AgentToolActivity;
 use buzz_core::kind::{
     event_kind_u32, is_identity_archive_request_kind, is_parameterized_replaceable,
     is_relay_admin_kind, KIND_AGENT_ENGRAM, KIND_AGENT_PROFILE, KIND_AGENT_TOOL_ACTIVITY,
@@ -1758,6 +1759,16 @@ async fn ingest_event_inner(
         return Err(IngestError::Rejected(
             "invalid: channel-scoped events must include an h tag".into(),
         ));
+    }
+
+    if kind_u32 == KIND_AGENT_TOOL_ACTIVITY {
+        let activity: AgentToolActivity =
+            serde_json::from_str(&event.content).map_err(|error| {
+                IngestError::Rejected(format!("invalid: malformed agent tool activity: {error}"))
+            })?;
+        activity.validate().map_err(|error| {
+            IngestError::Rejected(format!("invalid: agent tool activity: {error}"))
+        })?;
     }
 
     if let Some(ch_id) = channel_id {
