@@ -177,15 +177,7 @@ function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
       ) : null}
       <AgentTerminalChat
         chat={{
-          id: pendingChat.channel?.id ?? "creating-personal-chat",
-          title: pendingChat.title,
           agentId: pendingChat.agent.id,
-          status:
-            pendingChat.phase === "error"
-              ? (pendingChat.error ?? "Could not start chat")
-              : pendingChat.phase === "creating"
-                ? "Starting agent chat…"
-                : "Connected",
           turns: [],
         }}
         channel={pendingChat.channel}
