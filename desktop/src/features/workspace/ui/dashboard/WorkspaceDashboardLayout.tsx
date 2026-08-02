@@ -119,7 +119,7 @@ export function WorkspaceDashboardLayout({
  * obscured and the panel keeps a bounded, predictable width.
  */
 function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
-  const { pendingChat, endChat, activeApp, isChatExpanded } =
+  const { pendingChat, endChat, activeApp, isChatExpanded, retryChatSetup } =
     useWorkspaceShell();
 
   React.useEffect(() => {
@@ -161,6 +161,20 @@ function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
       )}
       data-testid="workspace-chat-panel"
     >
+      {pendingChat.phase === "error" ? (
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <span>{pendingChat.error ?? "Could not start agent chat."}</span>
+          <Button
+            data-testid="workspace-chat-retry"
+            onClick={() => void retryChatSetup()}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
       <AgentTerminalChat
         chat={{
           id: pendingChat.channel?.id ?? "creating-personal-chat",
@@ -168,7 +182,7 @@ function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
           agentId: pendingChat.agent.id,
           status:
             pendingChat.phase === "error"
-              ? pendingChat.error ?? "Could not start chat"
+              ? (pendingChat.error ?? "Could not start chat")
               : pendingChat.phase === "creating"
                 ? "Starting agent chat…"
                 : "Connected",

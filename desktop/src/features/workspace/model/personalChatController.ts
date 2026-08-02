@@ -10,7 +10,7 @@ import {
   type PersonalChatSetupState,
 } from "./personalChatSetupMachine";
 
-type PersonalChatAgent = Pick<ManagedAgent, "pubkey" | "status" | "backend">;
+type PersonalChatAgent = ManagedAgent;
 
 export type PersonalChatControllerDeps = {
   startAgent: (pubkey: string) => Promise<PersonalChatAgent>;
@@ -19,6 +19,7 @@ export type PersonalChatControllerDeps = {
   sendMessage: (
     channel: Channel,
     content: string,
+    recipientPubkey: string,
   ) => Promise<Pick<SendChannelMessageResult, "eventId">>;
 };
 
@@ -57,7 +58,11 @@ export async function runPersonalChatSetup(
     }
     if (current.stage === "sending") {
       const channel = requireChannel(current);
-      const sent = await deps.sendMessage(channel, current.prompt);
+      const sent = await deps.sendMessage(
+        channel,
+        current.prompt,
+        activeAgent.pubkey,
+      );
       emit({ type: "sent", eventId: sent.eventId });
     }
     return current.stage === "ready";

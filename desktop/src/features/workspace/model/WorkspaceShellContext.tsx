@@ -1,17 +1,23 @@
 import * as React from "react";
-import { useQueryClient } from "@tanstack/react-query";
 
 import { attachManagedAgentToChannel } from "@/features/agents/channelAgents";
-import {
-  channelsQueryKey,
-  upsertCachedChannel,
-} from "@/features/channels/hooks";
 import {
   createChannel,
   listManagedAgents,
   sendChannelMessage,
 } from "@/shared/api/tauri";
+import { startManagedAgent } from "@/shared/api/tauriManagedAgents";
 import type { Channel } from "@/shared/api/types";
+import {
+  runPersonalChatSetup,
+  type PersonalChatControllerDeps,
+} from "./personalChatController";
+import {
+  INITIAL_PERSONAL_CHAT_SETUP,
+  reducePersonalChatSetup,
+  type PersonalChatSetupAction,
+  type PersonalChatSetupState,
+} from "./personalChatSetupMachine";
 import type { WorkspaceAgent } from "./workspaceAgentRoster";
 
 /**
@@ -54,6 +60,7 @@ type WorkspaceShellValue = {
    * the user is already in.
    */
   sendChatPrompt: (prompt: string, agent: WorkspaceAgent) => Promise<boolean>;
+  retryChatSetup: () => Promise<boolean>;
   endChat: () => void;
   /**
    * Whether the dashboard's chat panel has dropped its column width and taken
@@ -91,7 +98,6 @@ export function WorkspaceShellProvider({
   children: React.ReactNode;
 }) {
   const [area, setAreaState] = React.useState<WorkspaceArea>("home");
-  const queryClient = useQueryClient();
   const [activeAgentId, setActiveAgentId] = React.useState<string>("");
   const [activeApp, setActiveApp] = React.useState<string | null>(null);
   const [resourceScope, setResourceScope] =
@@ -102,6 +108,10 @@ export function WorkspaceShellProvider({
   const [pendingChat, setPendingChat] = React.useState<PendingChat | null>(
     null,
   );
+  const [chatSetup, setChatSetup] = React.useState<PersonalChatSetupState>(
+    INITIAL_PERSONAL_CHAT_SETUP,
+  );
+  const chatSetupRef = React.useRef(chatSetup);
   const pendingChatRef = React.useRef<PendingChat | null>(null);
   const [isChatExpanded, setIsChatExpanded] = React.useState(false);
 
@@ -111,6 +121,79 @@ export function WorkspaceShellProvider({
       setPendingChat(next);
     },
     [],
+  );
+
+  const dispatchChatSetup = React.useCallback(
+    (action: PersonalChatSetupAction) => {
+      const next = reducePersonalChatSetup(chatSetupRef.current, action);
+      chatSetupRef.current = next;
+      setChatSetup(next);
+      const chat = pendingChatRef.current;
+      if (chat) {
+        setActivePersonalChat({
+          ...chat,
+          channel: next.channel,
+          phase:
+            next.stage === "ready"
+              ? "ready"
+              : next.stage === "error"
+                ? "error"
+                : "creating",
+          error: next.error,
+        });
+      }
+      return next;
+    },
+    [setActivePersonalChat],
+  );
+
+  const runSetup = React.useCallback(
+    async (state: PersonalChatSetupState, workspaceAgent: WorkspaceAgent) => {
+      try {
+        const managed = await listManagedAgents();
+        const agent = managed.find(
+          (candidate) =>
+            candidate.pubkey.toLowerCase() ===
+            workspaceAgent.pubkey.toLowerCase(),
+        );
+        if (!agent)
+          throw new Error("The selected agent is no longer available.");
+        const deps: PersonalChatControllerDeps = {
+          startAgent: startManagedAgent,
+          createChannel,
+          attachAgent: async (channelId, managedAgent) => {
+            await attachManagedAgentToChannel(channelId, {
+              agent: managedAgent,
+              ensureRunning: false,
+            });
+          },
+          sendMessage: (channel, content, recipientPubkey) =>
+            sendChannelMessage(
+              channel.id,
+              content,
+              null,
+              [],
+              [recipientPubkey],
+            ),
+        };
+        return await runPersonalChatSetup(
+          state,
+          agent,
+          deps,
+          dispatchChatSetup,
+        );
+      } catch (error) {
+        dispatchChatSetup({
+          type: "failed",
+          error:
+            error instanceof Error
+              ? error.message
+              : "Could not start agent chat.",
+        });
+        return false;
+      }
+    },
+    [dispatchChatSetup],
   );
 
   const startChat = React.useCallback(
@@ -123,51 +206,15 @@ export function WorkspaceShellProvider({
         error: null,
       };
       setActivePersonalChat(creating);
-
-      try {
-        // This is an ordinary private stream channel. Its only special
-        // property is the durable classification used by Recent Chats.
-        const channel = await createChannel({
-          name: creating.title || "New agent chat",
-          channelType: "stream",
-          visibility: "private",
-          conversationKind: "personal_agent",
-        });
-        queryClient.setQueryData<Channel[]>(channelsQueryKey, (current) =>
-          upsertCachedChannel(current, channel),
-        );
-        const managed = await listManagedAgents();
-        const managedAgent = managed.find(
-          (candidate) =>
-            candidate.pubkey.toLowerCase() === agent.pubkey.toLowerCase(),
-        );
-        if (!managedAgent) {
-          throw new Error("The selected agent is no longer available.");
-        }
-        await attachManagedAgentToChannel(channel.id, { agent: managedAgent });
-        await sendChannelMessage(channel.id, prompt, null, [], [agent.pubkey]);
-
-        const current = pendingChatRef.current;
-        if (current === creating) {
-          setActivePersonalChat({ ...creating, channel, phase: "ready" });
-        }
-        return true;
-      } catch (error) {
-        const current = pendingChatRef.current;
-        if (current === creating) {
-          setActivePersonalChat({
-            ...creating,
-            phase: "error",
-            error:
-              error instanceof Error
-                ? error.message
-                : "Could not start agent chat.",
-          });
-        }
-        return false;
-      }
+      const state = dispatchChatSetup({
+        type: "begin",
+        requestId: crypto.randomUUID(),
+        prompt,
+        agentPubkey: agent.pubkey,
+      });
+      return runSetup(state, agent);
     },
-    [queryClient, setActivePersonalChat],
+    [dispatchChatSetup, runSetup, setActivePersonalChat],
   );
 
   // Every follow-up uses the same channel. While setup is in progress we keep
@@ -178,47 +225,29 @@ export function WorkspaceShellProvider({
       if (!current) {
         return startChat(prompt, agent);
       }
-      if (!current.channel || current.phase !== "ready") {
-        setActivePersonalChat({
-          ...current,
-          phase: "error",
-          error:
-            "The chat is still being created. Please send again in a moment.",
-        });
+      if (chatSetupRef.current.stage !== "ready") {
         return false;
       }
-      const channelId = current.channel.id;
-      try {
-        await sendChannelMessage(
-          channelId,
-          prompt,
-          null,
-          [],
-          [current.agent.pubkey],
-        );
-        return true;
-      } catch (error: unknown) {
-        const active = pendingChatRef.current;
-        if (!active || active.channel?.id !== channelId) {
-          return false;
-        }
-        setActivePersonalChat({
-          ...active,
-          phase: "error",
-          error:
-            error instanceof Error ? error.message : "Could not send message.",
-        });
-        return false;
-      }
+      const state = dispatchChatSetup({ type: "send-existing", prompt });
+      return runSetup(state, current.agent);
     },
-    [setActivePersonalChat, startChat],
+    [dispatchChatSetup, runSetup, startChat],
   );
+
+  const retryChatSetup = React.useCallback(async () => {
+    const chat = pendingChatRef.current;
+    if (!chat || chatSetupRef.current.stage !== "error") return false;
+    const state = dispatchChatSetup({ type: "retry" });
+    return runSetup(state, chat.agent);
+  }, [dispatchChatSetup, runSetup]);
 
   // The connected app and the expanded width both belong to the conversation
   // they were set on, so they close with it. Left standing, either would
   // silently carry over onto the next chat that opens from the composer.
   const endChat = React.useCallback(() => {
     setActivePersonalChat(null);
+    chatSetupRef.current = INITIAL_PERSONAL_CHAT_SETUP;
+    setChatSetup(INITIAL_PERSONAL_CHAT_SETUP);
     setActiveApp(null);
     setIsChatExpanded(false);
   }, [setActivePersonalChat]);
@@ -251,6 +280,7 @@ export function WorkspaceShellProvider({
       pendingChat,
       startChat,
       sendChatPrompt,
+      retryChatSetup,
       endChat,
       isChatExpanded,
       toggleChatExpanded,
@@ -266,6 +296,7 @@ export function WorkspaceShellProvider({
       pendingChat,
       startChat,
       sendChatPrompt,
+      retryChatSetup,
       endChat,
       isChatExpanded,
       toggleChatExpanded,
