@@ -128,6 +128,16 @@ export function AgentTerminalChat({
         ),
     [messagesQuery.data],
   );
+  const visibleLiveItems = React.useMemo(() => {
+    const durableToolCallIds = new Set(
+      durableToolActivities.map((activity) => activity.toolCallId),
+    );
+    return liveItems.filter(
+      (item) =>
+        item.type !== "tool" ||
+        !durableToolCallIds.has(item.id.slice(item.id.lastIndexOf(":") + 1)),
+    );
+  }, [durableToolActivities, liveItems]);
 
   return (
     <div
@@ -263,7 +273,7 @@ export function AgentTerminalChat({
                     Could not load this conversation.
                   </p>
                 ) : null}
-                {liveItems.map((item) => (
+                {visibleLiveItems.map((item) => (
                   <LiveAgentActivity item={item} key={item.id} />
                 ))}
                 {durableToolActivities.map((activity) => (
