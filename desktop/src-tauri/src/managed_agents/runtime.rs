@@ -457,8 +457,9 @@ pub fn spawn_agent_child(
     relay_url: &str,
     lazy: bool,
     owner_hex: Option<&str>,
+    hydration_error: Option<&str>,
 ) -> Result<crate::managed_agents::ManagedAgentProcess, String> {
-    if let Some(error) = spawn_key_refusal(record) {
+    if let Some(error) = spawn_key_refusal(record, hydration_error) {
         return Err(error);
     }
     let runtime_key = ManagedAgentRuntimeKey::new(record.pubkey.clone(), relay_url)?;
@@ -976,6 +977,7 @@ pub fn start_managed_agent_process(
     record: &mut ManagedAgentRecord,
     runtimes: &mut HashMap<ManagedAgentRuntimeKey, ManagedAgentPairRuntime>,
     owner_hex: Option<&str>,
+    hydration_error: Option<&str>,
 ) -> Result<(), String> {
     let relay_url = {
         use tauri::Manager;
@@ -1003,7 +1005,14 @@ pub fn start_managed_agent_process(
     // Scalar PIDs are migration-only and never establish pair liveness.
     record.runtime_pid = None;
 
-    let mut process = spawn_agent_child(app, record, &key.relay_url, false, owner_hex)?;
+    let mut process = spawn_agent_child(
+        app,
+        record,
+        &key.relay_url,
+        false,
+        owner_hex,
+        hydration_error,
+    )?;
     let now = now_iso();
     let receipt = super::ManagedAgentRuntimeReceipt {
         key: key.clone(),

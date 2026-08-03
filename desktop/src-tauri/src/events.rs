@@ -198,7 +198,12 @@ pub fn build_update_channel(
     ttl: Option<Option<i32>>,
     conversation_kind: Option<Option<&str>>,
 ) -> Result<EventBuilder, String> {
-    if name.is_none() && about.is_none() && visibility.is_none() && ttl.is_none() && conversation_kind.is_none() {
+    if name.is_none()
+        && about.is_none()
+        && visibility.is_none()
+        && ttl.is_none()
+        && conversation_kind.is_none()
+    {
         return Err("at least one channel field must be provided".into());
     }
     if let Some(v) = visibility {
@@ -868,7 +873,9 @@ mod tests {
     #[test]
     fn channel_builders_reject_hash_only_names() {
         let channel_id = Uuid::new_v4();
-        assert!(build_create_channel(channel_id, "###", "open", "stream", None, None, None).is_err());
+        assert!(
+            build_create_channel(channel_id, "###", "open", "stream", None, None, None).is_err()
+        );
         assert!(build_update_channel(channel_id, Some("###"), None, None, None, None).is_err());
     }
 
@@ -885,21 +892,22 @@ mod tests {
             Some("personal_agent"),
         )
         .unwrap();
-        let created_tags = created.tags.to_vec();
-        assert!(created_tags.iter().any(|tag| {
-            tag.as_slice() == ["conversation_kind", "personal_agent"]
-        }));
+        let created_tags = created
+            .sign_with_keys(&Keys::generate())
+            .unwrap()
+            .tags
+            .to_vec();
+        assert!(created_tags
+            .iter()
+            .any(|tag| { tag.as_slice() == ["conversation_kind", "personal_agent"] }));
 
-        let promoted = build_update_channel(
-            channel_id,
-            None,
-            None,
-            None,
-            None,
-            Some(None),
-        )
-        .unwrap();
-        let promoted_tags = promoted.tags.to_vec();
+        let promoted =
+            build_update_channel(channel_id, None, None, None, None, Some(None)).unwrap();
+        let promoted_tags = promoted
+            .sign_with_keys(&Keys::generate())
+            .unwrap()
+            .tags
+            .to_vec();
         assert!(promoted_tags
             .iter()
             .any(|tag| tag.as_slice() == ["conversation_kind", ""]));

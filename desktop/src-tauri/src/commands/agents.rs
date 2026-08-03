@@ -5,10 +5,10 @@ use crate::{
     app_state::AppState,
     managed_agents::{
         build_managed_agent_summary, current_instance_id, discover_provider_candidates,
-        ensure_persona_is_active, find_managed_agent_mut, load_managed_agents, load_personas,
-        load_teams, managed_agent_avatar_url, normalize_agent_args, provider_deploy,
-        resolve_provider_binary, save_managed_agents, start_managed_agent_process,
-        stop_managed_agent_process, stop_managed_agent_workspace_pair,
+        ensure_persona_is_active, find_managed_agent_mut, load_managed_agents,
+        load_managed_agents_with_hydration, load_personas, load_teams, managed_agent_avatar_url,
+        normalize_agent_args, provider_deploy, resolve_provider_binary, save_managed_agents,
+        start_managed_agent_process, stop_managed_agent_process, stop_managed_agent_workspace_pair,
         sync_managed_agent_processes, try_regenerate_nest, validate_provider_config, BackendKind,
         CreateManagedAgentRequest, CreateManagedAgentResponse, ManagedAgentRecord,
         ManagedAgentSummary, RelayMeshConfig, DEFAULT_ACP_COMMAND, DEFAULT_AGENT_PARALLELISM,
@@ -399,7 +399,7 @@ pub(super) async fn start_local_agent_with_preflight(
         .managed_agents_store_lock
         .lock()
         .map_err(|e| e.to_string())?;
-    let mut records = load_managed_agents(app)?;
+    let (mut records, hydration_failures) = load_managed_agents_with_hydration(app)?;
     let mut runtimes = state
         .managed_agent_processes
         .lock()
@@ -429,7 +429,8 @@ pub(super) async fn start_local_agent_with_preflight(
             }
         }
     }
-    start_managed_agent_process(app, record, &mut runtimes, Some(owner_hex))?;
+    let hydration_error = hydration_failures.get(&record.pubkey).map(String::as_str);
+    start_managed_agent_process(app, record, &mut runtimes, Some(owner_hex), hydration_error)?;
     save_managed_agents(app, &records)?;
     if let Some(saved_record) = records.iter().find(|r| r.pubkey == pubkey) {
         retain_managed_agent_pending(app, state, saved_record);

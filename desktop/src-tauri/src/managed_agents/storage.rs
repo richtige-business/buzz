@@ -196,13 +196,20 @@ fn migrate_inline_key(store: &impl KeyStore, record: &ManagedAgentRecord) -> Key
 /// deliberately keyless agent. Spawning anyway would inject an empty
 /// `BUZZ_PRIVATE_KEY`/`NOSTR_PRIVATE_KEY`, launching with no identity. Callers
 /// (the spawn path) must fail closed (Wes storage.rs:158).
-pub(crate) fn spawn_key_refusal(record: &ManagedAgentRecord) -> Option<String> {
+pub(crate) fn spawn_key_refusal(
+    record: &ManagedAgentRecord,
+    hydration_error: Option<&str>,
+) -> Option<String> {
     record.private_key_nsec.is_empty().then(|| {
-        format!(
+        let mut refusal = format!(
             "agent {} has no private key available — the OS keyring may be unreachable. \
              Refusing to start without an identity; retry once the keyring is reachable.",
             record.pubkey
-        )
+        );
+        if let Some(error) = hydration_error {
+            refusal.push_str(&format!(" Keyring read error: {error}"));
+        }
+        refusal
     })
 }
 
@@ -232,10 +239,21 @@ fn load_agent_store(app: &AppHandle) -> Result<Vec<ManagedAgentRecord>, String> 
 /// folded into the same store) are filtered out so every pre-fold call site
 /// keeps seeing exactly the records it always did.
 pub fn load_managed_agents(app: &AppHandle) -> Result<Vec<ManagedAgentRecord>, String> {
+    load_managed_agents_with_hydration(app).map(|(records, _failures)| records)
+}
+
+pub(crate) type KeyHydrationFailures = HashMap<String, String>;
+
+/// Load keyed instances together with the exact per-agent key hydration
+/// failures from this same read. Spawn callers must carry this report to the
+/// spawn boundary instead of re-reading the keyring and losing the root cause.
+pub(crate) fn load_managed_agents_with_hydration(
+    app: &AppHandle,
+) -> Result<(Vec<ManagedAgentRecord>, KeyHydrationFailures), String> {
     let mut records = load_agent_store(app)?;
     records.retain(|record| !record.pubkey.is_empty());
-    hydrate_keys(&mut records);
-    Ok(records)
+    let failures = hydrate_keys(&mut records);
+    Ok((records, failures))
 }
 
 /// Load the key-less agent *definitions* (former personas) from the unified
@@ -274,11 +292,11 @@ pub(crate) fn backup_invalid_store(path: &Path) {
 ///   writes clean JSON and plaintext stops lingering on disk; if still
 ///   unreachable, leave it inline. This makes the strip deterministic on the
 ///   next reachable boot rather than waiting for a non-deterministic save.
-fn hydrate_keys(records: &mut [ManagedAgentRecord]) {
+fn hydrate_keys(records: &mut [ManagedAgentRecord]) -> KeyHydrationFailures {
     let Some(store) = agent_secret_store() else {
-        return;
+        return KeyHydrationFailures::new();
     };
-    hydrate_keys_with(store, records);
+    hydrate_keys_with(store, records)
 }
 
 /// Testable core of [`hydrate_keys`], generic over the [`KeyStore`] seam.
@@ -289,7 +307,11 @@ fn hydrate_keys(records: &mut [ManagedAgentRecord]) {
 /// to spawn an agent whose key could not be read (see the empty-key bail in
 /// `spawn_agent_child`). Empty here never means "fine" — it means "no usable
 /// key this boot."
-fn hydrate_keys_with(store: &impl KeyStore, records: &mut [ManagedAgentRecord]) {
+fn hydrate_keys_with(
+    store: &impl KeyStore,
+    records: &mut [ManagedAgentRecord],
+) -> KeyHydrationFailures {
+    let mut failures = KeyHydrationFailures::new();
     for record in records.iter_mut() {
         // A key-less definition (no pubkey yet — unified agent model) has no
         // keyring entry by construction; keys are minted on first start.
@@ -300,6 +322,7 @@ fn hydrate_keys_with(store: &impl KeyStore, records: &mut [ManagedAgentRecord]) 
             match store.load(&agent_keyring_name(&record.pubkey)) {
                 Ok(Some(nsec)) => record.private_key_nsec = nsec,
                 Ok(None) => {
+                    failures.insert(record.pubkey.clone(), "no key found in OS keyring".into());
                     eprintln!(
                         "buzz-desktop: agent {} has no key in JSON or keyring",
                         record.pubkey
@@ -309,6 +332,7 @@ fn hydrate_keys_with(store: &impl KeyStore, records: &mut [ManagedAgentRecord]) 
                 // unreadable this boot. Leave it empty so the spawn path
                 // refuses rather than launching with no identity.
                 Err(e) => {
+                    failures.insert(record.pubkey.clone(), e.clone());
                     eprintln!(
                         "buzz-desktop: agent {} key unavailable — keyring read failed ({e}); \
                          agent will be refused until the keyring is reachable",
@@ -325,6 +349,7 @@ fn hydrate_keys_with(store: &impl KeyStore, records: &mut [ManagedAgentRecord]) 
             let _ = migrate_inline_key(store, record);
         }
     }
+    failures
 }
 
 /// Save the keyed agent *instances*, preserving the key-less definitions that
