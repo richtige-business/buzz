@@ -129,6 +129,7 @@ export function HomeDashboard() {
   const { agents, conductor } = useWorkspaceAgents();
   const agent = agents.find((entry) => entry.id === activeAgentId) ?? conductor;
   const tone = agent?.tone ?? CONDUCTOR_TONE;
+  const [composerValue, setComposerValue] = React.useState("");
 
   // Empty by default — a widget only shows up once picked from "Add widget".
   const [activeWidgetIds, setActiveWidgetIds] = React.useState<
@@ -149,8 +150,9 @@ export function HomeDashboard() {
   // hero orb can fly into the window header.
   const openPersonalChat = (prompt: string) => {
     if (agent) {
-      sendChatPrompt(prompt, agent);
+      return sendChatPrompt(prompt, agent);
     }
+    return false;
   };
 
   return (
@@ -158,12 +160,14 @@ export function HomeDashboard() {
       composer={
         <WorkspaceComposer
           onSubmit={openPersonalChat}
+          onValueChange={setComposerValue}
           placeholder={
             pendingChat
               ? `Message ${agent?.name ?? "your agent"} …`
               : "Ask anything, start a task, or brief your agents…"
           }
           tools={HOME_COMPOSER_TOOLS}
+          value={composerValue}
           wide={Boolean(pendingChat) && isChatExpanded}
         />
       }

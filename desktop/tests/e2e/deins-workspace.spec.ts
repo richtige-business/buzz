@@ -3,18 +3,51 @@ import { expect, type Page, test } from "@playwright/test";
 import { installMockBridge } from "../helpers/bridge";
 
 const GENERAL_CHANNEL_ID = "9a1657ac-f7aa-5db0-b632-d8bbeb6dfb50";
+const WORKSPACE_AGENT_SEEDS = [
+  {
+    pubkey: "a".repeat(64),
+    name: "Conductor",
+    personaId: "builtin:fizz",
+    status: "running" as const,
+  },
+  {
+    pubkey: "b".repeat(64),
+    name: "Research",
+    personaId: "builtin:bumble",
+    status: "running" as const,
+  },
+  {
+    pubkey: "c".repeat(64),
+    name: "Builder",
+    personaId: "builtin:honey",
+    status: "running" as const,
+  },
+  {
+    pubkey: "d".repeat(64),
+    name: "Reviewer",
+    personaId: null,
+    status: "running" as const,
+  },
+  {
+    pubkey: "e".repeat(64),
+    name: "Planner",
+    personaId: null,
+    status: "running" as const,
+  },
+];
 
 /** Buzz's preview-flag overrides. Versioned with the manifest. */
 const FEATURE_OVERRIDES_KEY = "buzz-feature-overrides-v1";
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
   // Cold boot costs ~20s here: every test gets a fresh context, so the full
   // bundle is parsed from scratch off an uncompressed static server. The
   // suite-wide 30s budget leaves almost nothing for the assertions themselves,
   // which is why this file went red without a single real regression. Raised
   // per-file rather than in playwright.config.ts so the other specs keep
   // failing fast.
-  test.setTimeout(120_000);
+  test.setTimeout(480_000);
+  page.setDefaultTimeout(30_000);
 
   // Projects and Tasks are Buzz preview features and ship disabled, and the
   // workspace nav hides a destination whose flag is off. Most assertions here
@@ -29,7 +62,23 @@ test.beforeEach(async ({ page }) => {
     },
     [FEATURE_OVERRIDES_KEY],
   );
-  await installMockBridge(page);
+  await installMockBridge(page, {
+    managedAgents: WORKSPACE_AGENT_SEEDS,
+    searchProfiles: WORKSPACE_AGENT_SEEDS.map((agent) => ({
+      pubkey: agent.pubkey,
+      displayName: agent.name,
+      isAgent: true,
+    })),
+    globalAgentConfig: {
+      env_vars: { ANTHROPIC_API_KEY: "mock-e2e-key" },
+      provider: "anthropic",
+      model: "goose-claude-4-6-sonnet",
+      preferred_runtime: "goose",
+    },
+    ...(testInfo.title.startsWith("08b")
+      ? { addChannelMembersErrors: ["members unavailable", null] }
+      : {}),
+  });
 });
 
 /**
@@ -223,21 +272,28 @@ test("03c — a Spaces conversation floats its composer below the window", async
   expect(layout?.rightDelta).toBeLessThanOrEqual(2);
 });
 
-test("04 — both dashboards render the orb stage and large insight cards", async ({
+test("04 — both dashboards add insight cards through the widget picker", async ({
   page,
 }) => {
   await gotoApp(page, "/");
 
   await expect(page.getByTestId("workspace-hero-orb")).toBeVisible();
-  await expect(page.getByTestId("workspace-insight-card")).toHaveCount(4);
+  await expect(page.getByTestId("workspace-insight-card")).toHaveCount(0);
   await expect(page.getByTestId("workspace-add-widget")).toBeVisible();
+  await page.getByTestId("workspace-add-widget").click();
+  await page.getByTestId("workspace-widget-toggle-needs-attention").click();
+  await expect(page.getByTestId("workspace-insight-card")).toHaveCount(1);
+  await page.keyboard.press("Escape");
   // The dashboards carry the switch too (restored in 2c3c0a38) — but exactly
   // once, from the surface bar.
   await expect(page.getByTestId("conversation-mode-toggle")).toHaveCount(1);
 
   await page.getByTestId("workspace-scope-spaces").click();
   await expect(page.getByTestId("workspace-orbit")).toBeVisible();
-  await expect(page.getByTestId("workspace-insight-card")).toHaveCount(4);
+  await expect(page.getByTestId("workspace-insight-card")).toHaveCount(0);
+  await page.getByTestId("workspace-add-widget").click();
+  await page.getByTestId("workspace-widget-toggle-council-insight").click();
+  await expect(page.getByTestId("workspace-insight-card")).toHaveCount(1);
   await expect(page.getByTestId("conversation-mode-toggle")).toHaveCount(1);
 });
 
@@ -305,24 +361,193 @@ test("07 — resource pages follow the scope lens", async ({ page }) => {
   );
 });
 
-test("08 — a recent chat opens the agent terminal conversation", async ({
+test("08 — create, chat, reopen, and promote a real agent conversation", async ({
   page,
 }) => {
   await gotoApp(page, "/");
-  await page.getByTestId("workspace-recent-chat-launch-workspace").click();
+  const existingAgentNames = await page
+    .getByTestId("workspace-agent")
+    .evaluateAll((buttons) =>
+      buttons
+        .map((button) => button.getAttribute("aria-label"))
+        .filter((name): name is string => Boolean(name)),
+    );
 
-  await expect(page).toHaveURL(/#\/chats\/launch-workspace$/);
-  const chat = page.getByTestId("agent-terminal-chat");
-  await expect(chat).toBeVisible();
+  // Create and start a genuinely new managed agent from the workspace chrome.
+  await page.getByTestId("workspace-agent-add").click();
+  await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
+  await page.getByTestId("new-agent-card").click();
+  await page.getByRole("menuitem", { name: "Create agent" }).click();
+  const createDialog = page.getByTestId("persona-dialog");
+  await expect(createDialog).toBeVisible();
+  await createDialog.getByLabel("Agent name").fill("Workspace E2E Agent");
+  const createButton = createDialog.getByRole("button", {
+    name: "Create agent",
+  });
+  await expect(createButton).toBeEnabled({ timeout: 30_000 });
+  await createButton.click();
+  await expect(
+    page.getByRole("heading", { name: "Agent created" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Workspace E2E Agent is ready and running."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByTestId("workspace-nav-dashboard").click();
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(
+    page.locator(
+      '[data-testid="workspace-agent"][aria-label="Workspace E2E Agent"]',
+    ),
+  ).toBeVisible();
+  await expect(page.getByTestId("workspace-agent")).toHaveCount(6);
 
-  // Tool calls render as blocks, and only the user's message is bubbled.
-  await expect(page.getByTestId("terminal-tool-call")).toHaveCount(2);
-  await expect(page.getByTestId("terminal-user-message")).toHaveCount(1);
-  await expect(page.getByTestId("terminal-composer")).toBeVisible();
+  // The dashboard composer creates a private classified channel, attaches the
+  // selected agent, sends the real kind-9 prompt, and renders relay-backed
+  // prose plus the durable terminal tool summary produced by the mock ACP turn.
+  const prompt = "Audit the workspace conversation flow";
+  await page.getByTestId("workspace-composer-input").fill(prompt);
+  await page.getByTestId("workspace-composer-send").click();
+  const panel = page.getByTestId("workspace-chat-panel");
+  await expect(panel).toBeVisible();
+  await expect(
+    panel.getByRole("heading", { name: "Workspace E2E Agent" }),
+  ).toBeVisible();
+  await expect(panel.getByTestId("terminal-user-message")).toHaveText(prompt);
+  const windowKinds = await page.evaluate(async () => {
+    const runtime = window as unknown as {
+      __BUZZ_E2E_COMMAND_PAYLOADS__?: Array<{
+        command: string;
+        payload: { channelId?: string } | null;
+      }>;
+      __TAURI_INTERNALS__: {
+        invoke: (
+          command: string,
+          payload: Record<string, unknown>,
+        ) => Promise<Array<{ kind: number }>>;
+      };
+    };
+    const send = runtime.__BUZZ_E2E_COMMAND_PAYLOADS__
+      ?.toReversed()
+      .find((entry) => entry.command === "send_channel_message");
+    const channelId = send?.payload?.channelId;
+    if (!channelId) return [];
+    const events = await runtime.__TAURI_INTERNALS__.invoke(
+      "get_channel_window",
+      { channelId, limitRows: 50, cursor: null },
+    );
+    return events.map((event) => event.kind);
+  });
+  expect(windowKinds).toContain(44201);
+  await expect(panel.getByTestId("terminal-durable-tool-call")).toHaveCount(1);
+  await expect(panel).toContainText(
+    "I inspected the workspace and I’m ready to continue.",
+  );
 
-  // The window's Browser button opens the connected-app surface.
-  await page.getByTestId("terminal-open-browser").click();
-  await expect(page.getByTestId("workspace-app-panel")).toBeVisible();
+  // Closing only closes the view. Recent Chats is driven by the classified
+  // channel and reopens the persisted message/tool timeline by channel id.
+  await panel.getByTestId("terminal-open-close").click();
+  const recentChat = page
+    .locator('[data-testid^="workspace-recent-chat-"]')
+    .filter({ hasText: prompt });
+  await expect(recentChat).toHaveCount(1);
+  await recentChat.click();
+  await expect(page).toHaveURL(/#\/chats\/[0-9a-f-]+$/);
+  await expect(page.getByTestId("terminal-user-message")).toHaveText(prompt);
+  await expect(page.getByTestId("terminal-durable-tool-call")).toHaveCount(1);
+
+  // Adding any third equal participant promotes the same channel into Spaces:
+  // history is retained, the personal classification clears, and Recent Chats
+  // stops listing it.
+  const additionalAgent = existingAgentNames[0];
+  if (!additionalAgent) {
+    throw new Error("Expected at least one existing agent for promotion");
+  }
+  await page.getByTestId("terminal-open-members").click();
+  const memberSearch = page.getByTestId("channel-management-search-users");
+  await memberSearch.fill(additionalAgent);
+  const directoryState = await page.evaluate(async (query) => {
+    const invoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (
+            command: string,
+            payload: Record<string, unknown>,
+          ) => Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__.invoke;
+    return {
+      agents: await invoke("list_managed_agents", {}),
+      search: await invoke("search_users", { query, limit: 8, cursor: null }),
+    };
+  }, additionalAgent);
+  expect(directoryState).toEqual(
+    expect.objectContaining({
+      agents: expect.arrayContaining([
+        expect.objectContaining({ name: additionalAgent }),
+      ]),
+      search: expect.objectContaining({
+        users: expect.arrayContaining([
+          expect.objectContaining({ display_name: additionalAgent }),
+        ]),
+      }),
+    }),
+  );
+  const additionalAgentOption = page.getByRole("button", {
+    name: `Select ${additionalAgent}`,
+  });
+  await expect(additionalAgentOption).toBeVisible({ timeout: 30_000 });
+  await additionalAgentOption.click();
+  await expect(recentChat).toHaveCount(0, { timeout: 30_000 });
+  await expect(page).toHaveURL(/#\/channels\/[0-9a-f-]+$/);
+  await expect(page.getByTestId("workspace-scope-spaces")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(
+    page.locator('[data-testid^="channel-"]').filter({ hasText: prompt }),
+  ).toHaveCount(1);
+  const promotedTimeline = page.getByTestId("message-row");
+  await expect(promotedTimeline.filter({ hasText: prompt })).toHaveCount(1);
+  await expect(
+    promotedTimeline.filter({ hasText: "Inspect workspace" }),
+  ).toHaveCount(1);
+  await expect(
+    promotedTimeline.filter({
+      hasText: "I inspected the workspace and I’m ready to continue.",
+    }),
+  ).toHaveCount(1);
+});
+
+test("08b — failed setup retains the draft and retry reuses its channel", async ({
+  page,
+}) => {
+  await gotoApp(page, "/");
+  const prompt = "Keep this exact draft through setup failure";
+  const composer = page.getByTestId("workspace-composer-input");
+  await composer.fill(prompt);
+  await page.getByTestId("workspace-composer-send").click();
+
+  await expect(page.getByTestId("workspace-chat-panel")).toContainText(
+    "members unavailable",
+  );
+  await expect(composer).toHaveValue(prompt);
+  await page.getByTestId("workspace-chat-retry").click();
+  await expect(page.getByTestId("workspace-chat-retry")).toHaveCount(0);
+  await expect(page.getByTestId("terminal-user-message")).toHaveText(prompt);
+  await expect(page.getByTestId("terminal-durable-tool-call")).toHaveCount(1);
+
+  const createCalls = await page.evaluate(
+    () =>
+      (
+        window as Window & {
+          __BUZZ_E2E_COMMANDS__?: string[];
+        }
+      ).__BUZZ_E2E_COMMANDS__?.filter((command) => command === "create_channel")
+        .length ?? 0,
+  );
+  expect(createCalls).toBe(1);
 });
 
 test("09 — Plugins and Marketplace stay separate surfaces", async ({

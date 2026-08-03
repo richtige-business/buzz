@@ -2,10 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { useChannelsQuery } from "@/features/channels/hooks";
 import { useSendMessageMutation } from "@/features/messages/hooks";
-import { isPersonalAgentConversation } from "@/features/workspace/model/personalAgentConversations";
 import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
 import { AgentTerminalChat } from "@/features/workspace/ui/chat/AgentTerminalChat";
 import { useIdentityQuery } from "@/shared/api/hooks";
+import type { Channel, Identity } from "@/shared/api/types";
 
 export const Route = createFileRoute("/chats/$chatId")({
   component: ChatRouteComponent,
@@ -29,7 +29,12 @@ function ChatRouteComponent() {
     return <p className="p-6 text-sm text-muted-foreground">Loading chat…</p>;
   }
 
-  if (!channel || !isPersonalAgentConversation(channel)) {
+  if (
+    channel?.conversationKind !== "personal_agent" ||
+    channel.channelType !== "stream" ||
+    channel.visibility !== "private" ||
+    channel.archivedAt !== null
+  ) {
     return <p className="p-6 text-sm text-muted-foreground">Chat not found.</p>;
   }
 
@@ -39,28 +44,42 @@ function ChatRouteComponent() {
         (pubkey) => pubkey.toLowerCase() === candidate.pubkey.toLowerCase(),
       ),
     ) ?? conductor;
-  const sendMessage = useSendMessageMutation(channel, identityQuery.data);
-  const chat = {
-    id: channel.id,
-    title: channel.name,
-    agentId: agent?.id ?? "unknown-agent",
-    status: "Connected",
-    turns: [],
-  };
-
   // Remount per chat so composer and window state do not leak across
   // conversations.
   return (
+    <EstablishedPersonalChat
+      agentId={agent?.id ?? "unknown-agent"}
+      agentPubkey={agent?.pubkey ?? null}
+      channel={channel}
+      identity={identityQuery.data}
+      key={channel.id}
+    />
+  );
+}
+
+function EstablishedPersonalChat({
+  agentId,
+  agentPubkey,
+  channel,
+  identity,
+}: {
+  agentId: string;
+  agentPubkey: string | null;
+  channel: Channel;
+  identity: Identity | undefined;
+}) {
+  const sendMessage = useSendMessageMutation(channel, identity);
+
+  return (
     <AgentTerminalChat
       channel={channel}
-      chat={chat}
-      key={chat.id}
+      chat={{ agentId, turns: [] }}
       onSend={async (content) => {
         try {
           await sendMessage.mutateAsync({
             targetChannel: channel,
             content,
-            mentionPubkeys: agent ? [agent.pubkey] : [],
+            mentionPubkeys: agentPubkey ? [agentPubkey] : [],
           });
           return true;
         } catch {

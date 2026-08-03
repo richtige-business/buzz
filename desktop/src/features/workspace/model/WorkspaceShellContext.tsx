@@ -1,6 +1,8 @@
 import * as React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { attachManagedAgentToChannel } from "@/features/agents/channelAgents";
+import { channelsQueryKey } from "@/features/channels/hooks";
 import {
   createChannel,
   listManagedAgents,
@@ -97,6 +99,7 @@ export function WorkspaceShellProvider({
 }: {
   children: React.ReactNode;
 }) {
+  const queryClient = useQueryClient();
   const [area, setAreaState] = React.useState<WorkspaceArea>("home");
   const [activeAgentId, setActiveAgentId] = React.useState<string>("");
   const [activeApp, setActiveApp] = React.useState<string | null>(null);
@@ -176,12 +179,21 @@ export function WorkspaceShellProvider({
               [recipientPubkey],
             ),
         };
-        return await runPersonalChatSetup(
+        const ready = await runPersonalChatSetup(
           state,
           agent,
           deps,
           dispatchChatSetup,
         );
+        if (ready) {
+          // The conversation is already durable and usable. A transient cache
+          // refresh failure must not turn that successful send into a setup
+          // error or preserve a draft that was in fact delivered.
+          await queryClient
+            .invalidateQueries({ queryKey: channelsQueryKey })
+            .catch(() => undefined);
+        }
+        return ready;
       } catch (error) {
         dispatchChatSetup({
           type: "failed",
@@ -193,7 +205,7 @@ export function WorkspaceShellProvider({
         return false;
       }
     },
-    [dispatchChatSetup],
+    [dispatchChatSetup, queryClient],
   );
 
   const startChat = React.useCallback(

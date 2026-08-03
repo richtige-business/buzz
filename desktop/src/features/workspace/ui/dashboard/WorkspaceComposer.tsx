@@ -21,12 +21,18 @@ export function WorkspaceComposer({
   placeholder,
   testId = "workspace-composer-input",
   tools,
+  value: controlledValue,
+  onValueChange,
   wide = false,
 }: {
   className?: string;
-  onSubmit?: (value: string) => boolean | void | Promise<boolean | void>;
+  onSubmit?: (
+    value: string,
+  ) => boolean | undefined | Promise<boolean | undefined>;
   placeholder: string;
   testId?: string;
+  value?: string;
+  onValueChange?: (value: string) => void;
   tools: readonly {
     label: string;
     icon: React.ComponentType<{ className?: string }>;
@@ -39,8 +45,18 @@ export function WorkspaceComposer({
    */
   wide?: boolean;
 }) {
-  const [value, setValue] = React.useState("");
+  const [uncontrolledValue, setUncontrolledValue] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const value = controlledValue ?? uncontrolledValue;
+  const setValue = React.useCallback(
+    (next: string) => {
+      if (controlledValue === undefined) {
+        setUncontrolledValue(next);
+      }
+      onValueChange?.(next);
+    },
+    [controlledValue, onValueChange],
+  );
 
   const submit = async () => {
     const trimmed = value.trim();
@@ -128,7 +144,7 @@ export function WorkspaceComposer({
 }
 
 /** `false` is the explicit keep-draft signal from an async controller. */
-export function shouldClearComposer(result: boolean | void): boolean {
+export function shouldClearComposer(result: boolean | undefined): boolean {
   return result !== false;
 }
 

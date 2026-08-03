@@ -119,17 +119,6 @@ export const MARKETPLACE_ENTRIES: readonly MarketplaceEntry[] = [
   },
 ];
 
-export type RecentChat = {
-  id: string;
-  title: string;
-};
-
-export const RECENT_CHATS: readonly RecentChat[] = [
-  { id: "launch-workspace", title: "Launch workspace architecture" },
-  { id: "terminal-ui", title: "Terminal UI design" },
-  { id: "marketplace-research", title: "Agent marketplace research" },
-];
-
 export type CouncilEntry = {
   id: string;
   name: string;

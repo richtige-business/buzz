@@ -23,6 +23,7 @@ import {
   useChannelSubscription,
 } from "@/features/messages/hooks";
 import type { Channel, RelayEvent } from "@/shared/api/types";
+import { useIdentityQuery } from "@/shared/api/hooks";
 import { KIND_AGENT_TOOL_ACTIVITY } from "@/shared/constants/kinds";
 import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import {
@@ -83,6 +84,7 @@ export function AgentTerminalChat({
   onSend?: (content: string) => Promise<boolean>;
 }) {
   const shell = useOptionalWorkspaceShell();
+  const identityQuery = useIdentityQuery();
   const { agents } = useWorkspaceAgents();
   const agent = agents.find((entry) => entry.id === chat?.agentId);
   const tone = agent?.tone ?? CONDUCTOR_TONE;
@@ -334,6 +336,7 @@ export function AgentTerminalChat({
       </div>
       <MembersSidebar
         channel={channel}
+        currentPubkey={identityQuery.data?.pubkey}
         open={membersOpen}
         onOpenChange={setMembersOpen}
       />

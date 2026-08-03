@@ -24,6 +24,7 @@ import {
   KIND_EMOJI_SET,
 } from "@/shared/api/customEmoji";
 import {
+  KIND_AGENT_TOOL_ACTIVITY,
   KIND_AGENT_OBSERVER_FRAME,
   KIND_CHANNEL_THREAD_SUMMARY,
   KIND_CHANNEL_WINDOW_BOUNDS,
@@ -555,6 +556,7 @@ type RawChannel = {
   participant_pubkeys: string[];
   ttl_seconds: number | null;
   ttl_deadline: string | null;
+  conversation_kind: "personal_agent" | null;
 };
 
 type RawChannelWithMembership = RawChannel & {
@@ -1346,6 +1348,7 @@ function toRawChannel(
     participant_pubkeys: [...channel.participant_pubkeys],
     ttl_seconds: channel.ttl_seconds ?? null,
     ttl_deadline: channel.ttl_deadline ?? null,
+    conversation_kind: channel.conversation_kind ?? null,
     is_member: channel.members.some(
       (member) => member.pubkey.toLowerCase() === currentPubkey,
     ),
@@ -1396,6 +1399,7 @@ function createMockChannel(
     | "participants"
     | "ttl_seconds"
     | "ttl_deadline"
+    | "conversation_kind"
   > & {
     created_minutes_ago: number;
     members: RawChannelMember[];
@@ -1403,6 +1407,7 @@ function createMockChannel(
     participants?: string[];
     ttl_seconds?: number | null;
     ttl_deadline?: string | null;
+    conversation_kind?: "personal_agent" | null;
     updated_minutes_ago?: number;
   },
 ): MockChannel {
@@ -1415,6 +1420,7 @@ function createMockChannel(
     participants: [...(seed.participants ?? [])],
     ttl_seconds: seed.ttl_seconds ?? null,
     ttl_deadline: seed.ttl_deadline ?? null,
+    conversation_kind: seed.conversation_kind ?? null,
     updated_at: isoMinutesAgo(
       seed.updated_minutes_ago ?? seed.created_minutes_ago,
     ),
@@ -4537,6 +4543,7 @@ const TIMELINE_KINDS = new Set([
   43005,
   43006,
   KIND_HUDDLE_STARTED,
+  KIND_AGENT_TOOL_ACTIVITY,
 ]);
 
 const KIND_GIFT_WRAP = 1059;
@@ -5846,7 +5853,10 @@ async function handleSearchUsers(
   }
 
   const identity = getIdentity(config);
-  if (!identity) {
+  // Explicit search fixtures are authoritative even after an E2E flow creates
+  // an identity. Otherwise the bridge switches to its relay-backed branch and
+  // silently drops the seeded people/agents halfway through the same test.
+  if ((config?.mock?.searchProfiles?.length ?? 0) > 0 || !identity) {
     const normalizedQuery = args.query.trim().toLowerCase();
 
     const limit = args.limit ?? 8;
@@ -6015,6 +6025,7 @@ async function handleCreateChannel(
     visibility: "open" | "private";
     description?: string;
     ttlSeconds?: number;
+    conversationKind?: "personal_agent";
   },
   config: E2eConfig | undefined,
 ) {
@@ -6047,6 +6058,7 @@ async function handleCreateChannel(
       purpose_set_at: null,
       ttl_seconds: args.ttlSeconds ?? null,
       ttl_deadline: ttlDeadline,
+      conversation_kind: args.conversationKind ?? null,
       topic_required: false,
       max_members: null,
       nip29_group_id: null,
@@ -6070,6 +6082,9 @@ async function handleCreateChannel(
   }
   if (typeof args.ttlSeconds === "number") {
     tags.push(["ttl", String(args.ttlSeconds)]);
+  }
+  if (args.conversationKind) {
+    tags.push(["conversation_kind", args.conversationKind]);
   }
   await submitSignedEvent(config, { kind: 9007, content: "", tags });
 
@@ -6097,6 +6112,7 @@ async function handleCreateChannel(
     archived_at: null,
     ttl_seconds: args.ttlSeconds ?? null,
     ttl_deadline: ttlDeadline,
+    conversation_kind: getTag("conversation_kind") as "personal_agent" | null,
     created_at: ev.created_at
       ? new Date(ev.created_at * 1000).toISOString()
       : new Date().toISOString(),
@@ -6319,6 +6335,7 @@ async function handleUpdateChannel(
     description?: string;
     visibility?: "open" | "private";
     ttlSeconds?: number | null;
+    conversationKind?: "personal_agent" | null;
   },
   config: E2eConfig | undefined,
 ) {
@@ -6346,6 +6363,9 @@ async function handleUpdateChannel(
           ? null
           : new Date(Date.now() + args.ttlSeconds * 1000).toISOString();
     }
+    if (args.conversationKind !== undefined) {
+      channel.conversation_kind = args.conversationKind;
+    }
     touchMockChannel(channel);
     return toRawChannelDetail(channel, config);
   }
@@ -6362,6 +6382,9 @@ async function handleUpdateChannel(
   }
   if (args.ttlSeconds !== undefined) {
     tags.push(["ttl", args.ttlSeconds === null ? "" : String(args.ttlSeconds)]);
+  }
+  if (args.conversationKind !== undefined) {
+    tags.push(["conversation_kind", args.conversationKind ?? ""]);
   }
   await submitSignedEvent(config, { kind: 9002, content: "", tags });
 
@@ -6391,6 +6414,9 @@ async function handleUpdateChannel(
       ttlSeconds === null
         ? null
         : new Date(Date.now() + ttlSeconds * 1000).toISOString(),
+    conversation_kind: (getTag("conversation_kind") || null) as
+      | "personal_agent"
+      | null,
     created_at: ev?.created_at
       ? new Date(ev.created_at * 1000).toISOString()
       : new Date().toISOString(),
@@ -8667,6 +8693,7 @@ async function handleSendChannelMessage(
       ]);
       recordMockMessage(args.channelId, event);
       emitMockLiveEvent(args.channelId, event);
+      emitMockPersonalAgentTurn(args.channelId, args.mentionPubkeys ?? []);
 
       return {
         event_id: event.id,
@@ -8768,6 +8795,52 @@ async function handleSendChannelMessage(
     depth: args.parentEventId ? 1 : 0,
     created_at: Math.floor(Date.now() / 1000),
   };
+}
+
+/**
+ * Deterministic stand-in for the ACP/relay round-trip used by workspace E2E.
+ * The authored reply and durable terminal tool summary enter the exact same
+ * channel store/subscription path as production events; no component fixture
+ * or prompt-array shortcut is involved.
+ */
+function emitMockPersonalAgentTurn(
+  channelId: string,
+  mentionPubkeys: readonly string[],
+): void {
+  const channel = mockChannels.find((candidate) => candidate.id === channelId);
+  if (channel?.conversation_kind !== "personal_agent") return;
+  const agent = channel.members.find(
+    (member) =>
+      member.is_agent === true &&
+      mentionPubkeys.some(
+        (pubkey) => normalizePubkey(pubkey) === normalizePubkey(member.pubkey),
+      ),
+  );
+  if (!agent) return;
+
+  const toolCallId = `mock-tool-${mockEventId().slice(0, 12)}`;
+  const tags = [["h", channelId]];
+  const tool = createMockEvent(
+    KIND_AGENT_TOOL_ACTIVITY,
+    JSON.stringify({
+      toolCallId,
+      title: "Inspect workspace",
+      status: "completed",
+      result: "Workspace context loaded.",
+    }),
+    tags,
+    agent.pubkey,
+  );
+  const reply = createMockEvent(
+    9,
+    "I inspected the workspace and I’m ready to continue.",
+    tags,
+    agent.pubkey,
+  );
+  for (const event of [tool, reply]) {
+    recordMockMessage(channelId, event);
+    emitMockLiveEvent(channelId, event);
+  }
 }
 
 async function handleSendManagedAgentChannelMessage(
