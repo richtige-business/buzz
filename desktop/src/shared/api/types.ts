@@ -1,5 +1,6 @@
 export type ChannelType = "stream" | "forum" | "dm";
 export type ChannelVisibility = "open" | "private";
+export type ChannelConversationKind = "personal_agent";
 export type ChannelRole = "owner" | "admin" | "member" | "guest" | "bot";
 
 export type Channel = {
@@ -19,6 +20,8 @@ export type Channel = {
   isMember: boolean;
   ttlSeconds: number | null;
   ttlDeadline: string | null;
+  /** Present only for a one-human/one-agent dashboard conversation. */
+  conversationKind: ChannelConversationKind | null;
 };
 
 export type ChannelDetail = Channel & {
@@ -48,6 +51,7 @@ export type CreateChannelInput = {
   visibility: ChannelVisibility;
   description?: string;
   ttlSeconds?: number;
+  conversationKind?: ChannelConversationKind;
 };
 
 export type OpenDmInput = {
@@ -61,6 +65,8 @@ export type UpdateChannelInput = {
   visibility?: ChannelVisibility;
   /** Omit to leave unchanged, `null` to clear (permanent), or a positive number of seconds to set. */
   ttlSeconds?: number | null;
+  /** Omit to keep, `null` to promote into an ordinary shared channel. */
+  conversationKind?: ChannelConversationKind | null;
 };
 
 export type SetChannelTopicInput = {
@@ -73,21 +79,11 @@ export type SetChannelPurposeInput = {
   purpose: string;
 };
 
-export type CanvasResponse = {
-  content: string | null;
-  updatedAt: number | null;
-  author: string | null;
-};
-
-export type SetCanvasInput = {
-  channelId: string;
-  content: string;
-};
-
-export type SetCanvasResult = {
-  ok: boolean;
-  eventId: string;
-};
+export type {
+  CanvasResponse,
+  SetCanvasInput,
+  SetCanvasResult,
+} from "./canvasTypes";
 
 export type AddChannelMembersInput = {
   channelId: string;

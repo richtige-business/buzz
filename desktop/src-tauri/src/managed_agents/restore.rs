@@ -1,7 +1,7 @@
 use super::{
-    find_managed_agent_mut, kill_stale_tracked_processes, load_managed_agents, load_personas,
-    save_managed_agents, spawn_agent_child, sync_managed_agent_processes, BackendKind,
-    ManagedAgentProcess,
+    find_managed_agent_mut, kill_stale_tracked_processes, load_managed_agents,
+    load_managed_agents_with_hydration, load_personas, save_managed_agents, spawn_agent_child,
+    sync_managed_agent_processes, BackendKind, KeyHydrationFailures, ManagedAgentProcess,
 };
 use crate::app_state::AppState;
 use crate::util;
@@ -101,6 +101,7 @@ pub async fn restore_managed_agents_on_launch(
 
     // ── Phase A (under lock): housekeeping + collect agents to restore ──
     let mut agents_to_start: Vec<super::ManagedAgentRecord>;
+    let hydration_failures: KeyHydrationFailures;
     {
         let _store_guard = state
             .managed_agents_store_lock
@@ -111,7 +112,9 @@ pub async fn restore_managed_agents_on_launch(
             return Ok(());
         }
 
-        let mut records = load_managed_agents(app)?;
+        let loaded = load_managed_agents_with_hydration(app)?;
+        let mut records = loaded.0;
+        hydration_failures = loaded.1;
         let mut runtimes = state
             .managed_agent_processes
             .lock()
@@ -289,10 +292,12 @@ pub async fn restore_managed_agents_on_launch(
     // ── Phase B (transition lock held): resolve commands and spawn in parallel ──
     let spawn_results: Vec<AgentSpawnResult> = std::thread::scope(|scope| {
         let owner_hex_ref = owner_hex.as_deref();
+        let hydration_failures_ref = &hydration_failures;
         let handles: Vec<_> = agents_to_start
             .iter()
             .filter(|_| !shutdown_started.load(Ordering::SeqCst))
             .map(|record| {
+                let hydration_failures = hydration_failures_ref;
                 let handle = scope.spawn(move || {
                     let workspace_relay =
                         crate::relay::relay_ws_url_with_override(&app.state::<AppState>());
@@ -336,6 +341,9 @@ pub async fn restore_managed_agents_on_launch(
                                                 &key.relay_url,
                                                 true,
                                                 owner_hex_ref,
+                                                hydration_failures
+                                                    .get(&record.pubkey)
+                                                    .map(String::as_str),
                                             )
                                         }) {
                                         Ok(process) => SpawnOutcome::Spawned(key, process),

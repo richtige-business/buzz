@@ -19,11 +19,13 @@ import {
   injectObserverEventsForE2E,
   syncAgentObserverEvents,
 } from "@/features/agents/observerRelayStore";
+import type { ObserverEvent } from "@/features/agents/ui/agentSessionTypes";
 import {
   CUSTOM_EMOJI_SET_D_TAG,
   KIND_EMOJI_SET,
 } from "@/shared/api/customEmoji";
 import {
+  KIND_AGENT_TOOL_ACTIVITY,
   KIND_AGENT_OBSERVER_FRAME,
   KIND_CHANNEL_THREAD_SUMMARY,
   KIND_CHANNEL_WINDOW_BOUNDS,
@@ -348,6 +350,14 @@ type E2eConfig = {
     // Seed rows returned by `list_save_subscriptions`. Each entry uses the same
     // snake_case wire shape the Rust backend returns so tests can drive the
     // LocalArchiveSettingsCard without a real SQLite database.
+    /**
+     * Split the deterministic personal-agent turn into test-released stages so
+     * a spec can assert the intermediate live states — the growing token stream
+     * and the running tool call — before the durable events land. The first
+     * stage runs on send; every later stage waits for
+     * `__BUZZ_E2E_ADVANCE_AGENT_TURN__()`. Off = the whole turn lands at once.
+     */
+    stagePersonalAgentTurn?: boolean;
     observerArchiveDefaultEnabled?: boolean;
     /**
      * Delay (ms) applied to `observer_archive_default_enabled` so E2E tests
@@ -555,6 +565,7 @@ type RawChannel = {
   participant_pubkeys: string[];
   ttl_seconds: number | null;
   ttl_deadline: string | null;
+  conversation_kind: "personal_agent" | null;
 };
 
 type RawChannelWithMembership = RawChannel & {
@@ -1193,6 +1204,13 @@ declare global {
     /** Count of `get_event` invocations for the current defer-target ID since
      *  the last time `__BUZZ_E2E_DEFER_GET_EVENT__` was set. */
     __BUZZ_E2E_GET_EVENT_CALL_COUNT__?: number;
+    /**
+     * Release the next stage of a staged personal-agent turn (see the
+     * `stagePersonalAgentTurn` mock option) and return how many stages are
+     * still pending. Lets a spec step a live turn forward on its own clock
+     * instead of sleeping against a racing timer.
+     */
+    __BUZZ_E2E_ADVANCE_AGENT_TURN__?: () => number;
   }
 }
 
@@ -1346,6 +1364,7 @@ function toRawChannel(
     participant_pubkeys: [...channel.participant_pubkeys],
     ttl_seconds: channel.ttl_seconds ?? null,
     ttl_deadline: channel.ttl_deadline ?? null,
+    conversation_kind: channel.conversation_kind ?? null,
     is_member: channel.members.some(
       (member) => member.pubkey.toLowerCase() === currentPubkey,
     ),
@@ -1396,6 +1415,7 @@ function createMockChannel(
     | "participants"
     | "ttl_seconds"
     | "ttl_deadline"
+    | "conversation_kind"
   > & {
     created_minutes_ago: number;
     members: RawChannelMember[];
@@ -1403,6 +1423,7 @@ function createMockChannel(
     participants?: string[];
     ttl_seconds?: number | null;
     ttl_deadline?: string | null;
+    conversation_kind?: "personal_agent" | null;
     updated_minutes_ago?: number;
   },
 ): MockChannel {
@@ -1415,6 +1436,7 @@ function createMockChannel(
     participants: [...(seed.participants ?? [])],
     ttl_seconds: seed.ttl_seconds ?? null,
     ttl_deadline: seed.ttl_deadline ?? null,
+    conversation_kind: seed.conversation_kind ?? null,
     updated_at: isoMinutesAgo(
       seed.updated_minutes_ago ?? seed.created_minutes_ago,
     ),
@@ -4537,6 +4559,7 @@ const TIMELINE_KINDS = new Set([
   43005,
   43006,
   KIND_HUDDLE_STARTED,
+  KIND_AGENT_TOOL_ACTIVITY,
 ]);
 
 const KIND_GIFT_WRAP = 1059;
@@ -5846,7 +5869,10 @@ async function handleSearchUsers(
   }
 
   const identity = getIdentity(config);
-  if (!identity) {
+  // Explicit search fixtures are authoritative even after an E2E flow creates
+  // an identity. Otherwise the bridge switches to its relay-backed branch and
+  // silently drops the seeded people/agents halfway through the same test.
+  if ((config?.mock?.searchProfiles?.length ?? 0) > 0 || !identity) {
     const normalizedQuery = args.query.trim().toLowerCase();
 
     const limit = args.limit ?? 8;
@@ -6015,6 +6041,7 @@ async function handleCreateChannel(
     visibility: "open" | "private";
     description?: string;
     ttlSeconds?: number;
+    conversationKind?: "personal_agent";
   },
   config: E2eConfig | undefined,
 ) {
@@ -6047,6 +6074,7 @@ async function handleCreateChannel(
       purpose_set_at: null,
       ttl_seconds: args.ttlSeconds ?? null,
       ttl_deadline: ttlDeadline,
+      conversation_kind: args.conversationKind ?? null,
       topic_required: false,
       max_members: null,
       nip29_group_id: null,
@@ -6070,6 +6098,9 @@ async function handleCreateChannel(
   }
   if (typeof args.ttlSeconds === "number") {
     tags.push(["ttl", String(args.ttlSeconds)]);
+  }
+  if (args.conversationKind) {
+    tags.push(["conversation_kind", args.conversationKind]);
   }
   await submitSignedEvent(config, { kind: 9007, content: "", tags });
 
@@ -6097,6 +6128,7 @@ async function handleCreateChannel(
     archived_at: null,
     ttl_seconds: args.ttlSeconds ?? null,
     ttl_deadline: ttlDeadline,
+    conversation_kind: getTag("conversation_kind") as "personal_agent" | null,
     created_at: ev.created_at
       ? new Date(ev.created_at * 1000).toISOString()
       : new Date().toISOString(),
@@ -6319,6 +6351,7 @@ async function handleUpdateChannel(
     description?: string;
     visibility?: "open" | "private";
     ttlSeconds?: number | null;
+    conversationKind?: "personal_agent" | null;
   },
   config: E2eConfig | undefined,
 ) {
@@ -6346,6 +6379,9 @@ async function handleUpdateChannel(
           ? null
           : new Date(Date.now() + args.ttlSeconds * 1000).toISOString();
     }
+    if (args.conversationKind !== undefined) {
+      channel.conversation_kind = args.conversationKind;
+    }
     touchMockChannel(channel);
     return toRawChannelDetail(channel, config);
   }
@@ -6362,6 +6398,9 @@ async function handleUpdateChannel(
   }
   if (args.ttlSeconds !== undefined) {
     tags.push(["ttl", args.ttlSeconds === null ? "" : String(args.ttlSeconds)]);
+  }
+  if (args.conversationKind !== undefined) {
+    tags.push(["conversation_kind", args.conversationKind ?? ""]);
   }
   await submitSignedEvent(config, { kind: 9002, content: "", tags });
 
@@ -6391,6 +6430,9 @@ async function handleUpdateChannel(
       ttlSeconds === null
         ? null
         : new Date(Date.now() + ttlSeconds * 1000).toISOString(),
+    conversation_kind: (getTag("conversation_kind") || null) as
+      | "personal_agent"
+      | null,
     created_at: ev?.created_at
       ? new Date(ev.created_at * 1000).toISOString()
       : new Date().toISOString(),
@@ -8667,6 +8709,11 @@ async function handleSendChannelMessage(
       ]);
       recordMockMessage(args.channelId, event);
       emitMockLiveEvent(args.channelId, event);
+      emitMockPersonalAgentTurn(
+        args.channelId,
+        args.mentionPubkeys ?? [],
+        config,
+      );
 
       return {
         event_id: event.id,
@@ -8768,6 +8815,174 @@ async function handleSendChannelMessage(
     depth: args.parentEventId ? 1 : 0,
     created_at: Math.floor(Date.now() / 1000),
   };
+}
+
+/**
+ * Deterministic stand-in for the ACP/relay round-trip used by workspace E2E.
+ * The authored reply and durable terminal tool summary enter the exact same
+ * channel store/subscription path as production events; no component fixture
+ * or prompt-array shortcut is involved.
+ */
+function emitMockPersonalAgentTurn(
+  channelId: string,
+  mentionPubkeys: readonly string[],
+  config: E2eConfig | undefined,
+): void {
+  const channel = mockChannels.find((candidate) => candidate.id === channelId);
+  if (channel?.conversation_kind !== "personal_agent") return;
+  const agent = channel.members.find(
+    (member) =>
+      member.is_agent === true &&
+      mentionPubkeys.some(
+        (pubkey) => normalizePubkey(pubkey) === normalizePubkey(member.pubkey),
+      ),
+  );
+  if (!agent) return;
+
+  const toolCallId = `mock-tool-${mockEventId().slice(0, 12)}`;
+  const tags = [["h", channelId]];
+  const emitDurable = () => {
+    const tool = createMockEvent(
+      KIND_AGENT_TOOL_ACTIVITY,
+      JSON.stringify({
+        toolCallId,
+        title: "Inspect workspace",
+        status: "completed",
+        result: "Workspace context loaded.",
+      }),
+      tags,
+      agent.pubkey,
+    );
+    const reply = createMockEvent(
+      9,
+      MOCK_AGENT_TURN_CHUNKS.join(""),
+      tags,
+      agent.pubkey,
+    );
+    for (const event of [tool, reply]) {
+      recordMockMessage(channelId, event);
+      emitMockLiveEvent(channelId, event);
+    }
+  };
+
+  if (!config?.mock?.stagePersonalAgentTurn) {
+    emitDurable();
+    return;
+  }
+
+  // Staged: the live observer frames arrive first, exactly as the ACP harness
+  // publishes them, so a spec can assert the token stream growing and the tool
+  // call running before the durable summary supersedes them.
+  const turnId = `mock-turn-${toolCallId}`;
+  const observerFrame = (
+    kind: string,
+    payload: ObserverEvent["payload"],
+  ): ObserverEvent => ({
+    seq: nextMockObserverSeq(),
+    timestamp: new Date().toISOString(),
+    kind,
+    agentIndex: 0,
+    channelId,
+    sessionId: turnId,
+    turnId,
+    payload,
+  });
+  const emitFrames = (frames: readonly ObserverEvent[]) => {
+    injectObserverEventsForE2E(agent.pubkey, [...frames]);
+  };
+  const updateFrames = (updates: readonly Record<string, unknown>[]) =>
+    updates.map((update) =>
+      observerFrame("acp_read", {
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { sessionId: turnId, update },
+      }),
+    );
+  // The harness brackets a turn with its lifecycle markers, and their order
+  // matters: a marker landing mid-turn seals the open assistant message, so a
+  // `turn_started` emitted after the first delta would split one growing
+  // stream into two paragraphs.
+  const turnMarker = (kind: "turn_started" | "turn_completed") => {
+    const marker = observerFrame(kind, null);
+    syncAgentTurnsFromEvents(agent.pubkey, [marker]);
+    return marker;
+  };
+
+  const toolIdentity = {
+    toolCallId,
+    title: "Inspect workspace",
+    kind: "read_file",
+    rawInput: { path: "README.md" },
+  };
+
+  queueMockAgentTurnStages([
+    () =>
+      emitFrames([
+        turnMarker("turn_started"),
+        ...updateFrames([
+          { sessionUpdate: "tool_call", status: "executing", ...toolIdentity },
+          {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: MOCK_AGENT_TURN_CHUNKS[0] },
+          },
+        ]),
+      ]),
+    () =>
+      emitFrames(
+        updateFrames([
+          {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: MOCK_AGENT_TURN_CHUNKS[1] },
+          },
+        ]),
+      ),
+    () => {
+      emitFrames([
+        ...updateFrames([
+          {
+            sessionUpdate: "tool_call_update",
+            status: "completed",
+            ...toolIdentity,
+            content: { type: "text", text: "Workspace context loaded." },
+          },
+        ]),
+        turnMarker("turn_completed"),
+      ]);
+      emitDurable();
+    },
+  ]);
+}
+
+/**
+ * The staged assistant deltas. Concatenated they are byte-identical to the
+ * durable reply, so a spec can prove the completed prose renders exactly once
+ * rather than alongside a leftover live copy.
+ */
+const MOCK_AGENT_TURN_CHUNKS = [
+  "I inspected the workspace",
+  " and I’m ready to continue.",
+] as const;
+
+let mockObserverSeq = 0;
+const nextMockObserverSeq = () => {
+  mockObserverSeq += 1;
+  return mockObserverSeq;
+};
+
+/** Stages of a staged personal-agent turn still waiting to be released. */
+let pendingMockAgentTurnStages: Array<() => void> = [];
+
+function queueMockAgentTurnStages(stages: ReadonlyArray<() => void>): void {
+  const [first, ...rest] = stages;
+  pendingMockAgentTurnStages = [...rest];
+  first?.();
+}
+
+function advanceMockAgentTurn(): number {
+  const [next, ...rest] = pendingMockAgentTurnStages;
+  pendingMockAgentTurnStages = rest;
+  next?.();
+  return pendingMockAgentTurnStages.length;
 }
 
 async function handleSendManagedAgentChannelMessage(
@@ -9833,6 +10048,7 @@ export function maybeInstallE2eTauriMocks() {
   window.__BUZZ_E2E_SEED_OBSERVER_EVENTS__ = ({ agentPubkey, events }) => {
     injectObserverEventsForE2E(agentPubkey, events);
   };
+  window.__BUZZ_E2E_ADVANCE_AGENT_TURN__ = () => advanceMockAgentTurn();
   const meshNodeStatus = (
     state: "off" | "running",
     mode: "serve" | "client" | null,

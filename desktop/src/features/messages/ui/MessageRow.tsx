@@ -24,9 +24,11 @@ import {
   THREAD_REPLY_LINE_WIDTH_REM,
 } from "@/features/messages/lib/threadTreeLayout";
 import {
+  KIND_AGENT_TOOL_ACTIVITY,
   KIND_HUDDLE_STARTED,
   KIND_STREAM_MESSAGE_DIFF,
 } from "@/shared/constants/kinds";
+import { AgentToolActivityCard } from "@/features/messages/ui/AgentToolActivityCard";
 import { getConfigNudgeAuthorPubkey } from "@/features/messages/ui/configNudgeAuthPubkey";
 import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import { AgentTurnActivity } from "@/features/workspace/ui/conversation/AgentTurnActivity";
@@ -323,6 +325,8 @@ export const MessageRow = React.memo(
 
     const renderBody = () => {
       switch (message.kind) {
+        case KIND_AGENT_TOOL_ACTIVITY:
+          return <AgentToolActivityCard content={message.body} />;
         case KIND_STREAM_MESSAGE_DIFF:
           return (
             <React.Suspense

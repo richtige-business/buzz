@@ -59,7 +59,7 @@ pub(super) fn build_deploy_payload(
     // Fails closed when the private key is unavailable — same guard as local
     // spawn. Without this, a keyring outage would serialize `"private_key_nsec": ""`
     // and launch the agent with no identity.
-    if let Some(err) = crate::managed_agents::spawn_key_refusal(record) {
+    if let Some(err) = crate::managed_agents::spawn_key_refusal(record, None) {
         return Err(err);
     }
 

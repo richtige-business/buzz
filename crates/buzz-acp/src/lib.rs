@@ -829,6 +829,59 @@ async fn publish_relay_observer_event(
     if let Err(error) = publisher.publish_event(signed).await {
         tracing::warn!("relay observer event dropped: {error}");
     }
+
+    if let Some((channel_id, activity)) = terminal_tool_activity_from_observer(&event) {
+        let builder = match buzz_sdk::build_agent_tool_activity(channel_id, &activity) {
+            Ok(builder) => builder,
+            Err(error) => {
+                tracing::warn!("failed to build terminal tool activity: {error}");
+                return;
+            }
+        };
+        let signed = match builder.sign_with_keys(keys) {
+            Ok(event) => event,
+            Err(error) => {
+                tracing::warn!("failed to sign terminal tool activity: {error}");
+                return;
+            }
+        };
+        if let Err(error) = publisher.publish_event(signed).await {
+            tracing::warn!("terminal tool activity dropped: {error}");
+        }
+    }
+}
+
+/// Extract only terminal ACP tool updates. Results intentionally stay empty:
+/// raw ACP output belongs to encrypted observer frames and must never be
+/// copied into a member-visible channel event.
+fn terminal_tool_activity_from_observer(
+    event: &observer::ObserverEvent,
+) -> Option<(
+    uuid::Uuid,
+    buzz_core::agent_tool_activity::AgentToolActivity,
+)> {
+    let channel_id = event.channel_id.as_deref()?.parse().ok()?;
+    if event.kind != "acp_read" || event.payload.get("method")?.as_str()? != "session/update" {
+        return None;
+    }
+    let update = event.payload.get("params")?.get("update")?;
+    if update.get("sessionUpdate")?.as_str()? != "tool_call_update" {
+        return None;
+    }
+    let status = update.get("status")?.as_str()?;
+    if status != "completed" && status != "failed" {
+        return None;
+    }
+    let tool_call_id = update.get("toolCallId")?.as_str()?;
+    Some((
+        channel_id,
+        buzz_core::agent_tool_activity::AgentToolActivity::new(
+            tool_call_id,
+            "Tool call",
+            status,
+            "",
+        ),
+    ))
 }
 
 /// Maximum age (seconds) for an observer control frame to be considered fresh.

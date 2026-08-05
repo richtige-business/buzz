@@ -152,6 +152,7 @@ export function SpacesDashboard() {
   const { activeAgentId, pendingChat, sendChatPrompt, isChatExpanded } =
     useWorkspaceShell();
   const { agents, conductor } = useWorkspaceAgents();
+  const [composerValue, setComposerValue] = React.useState("");
 
   const tone = conductor?.tone ?? CONDUCTOR_TONE;
   const specialists = agents.filter((agent) => !agent.conductor);
@@ -176,13 +177,20 @@ export function SpacesDashboard() {
     <WorkspaceDashboardLayout
       composer={
         <WorkspaceComposer
-          onSubmit={sendChatPrompt}
+          onValueChange={setComposerValue}
+          onSubmit={(prompt) => {
+            if (conductor) {
+              return sendChatPrompt(prompt, conductor);
+            }
+            return false;
+          }}
           placeholder={
             pendingChat
               ? `Message ${conductor?.name ?? "your agents"} …`
               : "Ask across your spaces, start a council, or brief your active agents…"
           }
           tools={COMPOSER_TOOLS}
+          value={composerValue}
           wide={Boolean(pendingChat) && isChatExpanded}
         />
       }

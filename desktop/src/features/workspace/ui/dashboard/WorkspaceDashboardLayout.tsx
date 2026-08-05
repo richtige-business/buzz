@@ -3,7 +3,6 @@ import { Plus } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
 import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
-import { buildDraftChat } from "@/features/workspace/model/workspaceChats";
 import { AgentTerminalChat } from "@/features/workspace/ui/chat/AgentTerminalChat";
 import { WorkspaceHeroOrbLayer } from "@/features/workspace/ui/dashboard/WorkspaceHeroOrbLayer";
 import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
@@ -120,7 +119,7 @@ export function WorkspaceDashboardLayout({
  * obscured and the panel keeps a bounded, predictable width.
  */
 function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
-  const { pendingChat, endChat, activeApp, isChatExpanded } =
+  const { pendingChat, endChat, activeApp, isChatExpanded, retryChatSetup } =
     useWorkspaceShell();
 
   React.useEffect(() => {
@@ -162,8 +161,26 @@ function WorkspaceDashboardChat({ composer }: { composer: React.ReactNode }) {
       )}
       data-testid="workspace-chat-panel"
     >
+      {pendingChat.phase === "error" ? (
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <span>{pendingChat.error ?? "Could not start agent chat."}</span>
+          <Button
+            data-testid="workspace-chat-retry"
+            onClick={() => void retryChatSetup()}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
       <AgentTerminalChat
-        chat={buildDraftChat(pendingChat.id, pendingChat.prompts)}
+        chat={{
+          agentId: pendingChat.agent.id,
+          turns: [],
+        }}
+        channel={pendingChat.channel}
         composer={composer}
         onClose={endChat}
         variant="overlay"

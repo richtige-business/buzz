@@ -1,6 +1,26 @@
 import * as React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
-import { CONDUCTOR_PERSONA_ID } from "@/features/onboarding/welcomeGuide";
+import { attachManagedAgentToChannel } from "@/features/agents/channelAgents";
+import { channelsQueryKey } from "@/features/channels/hooks";
+import {
+  createChannel,
+  listManagedAgents,
+  sendChannelMessage,
+} from "@/shared/api/tauri";
+import { startManagedAgent } from "@/shared/api/tauriManagedAgents";
+import type { Channel } from "@/shared/api/types";
+import {
+  runPersonalChatSetup,
+  type PersonalChatControllerDeps,
+} from "./personalChatController";
+import {
+  INITIAL_PERSONAL_CHAT_SETUP,
+  reducePersonalChatSetup,
+  type PersonalChatSetupAction,
+  type PersonalChatSetupState,
+} from "./personalChatSetupMachine";
+import type { WorkspaceAgent } from "./workspaceAgentRoster";
 
 /**
  * Cross-cutting workspace shell state.
@@ -33,19 +53,16 @@ type WorkspaceShellValue = {
   /** Unread count rendered on the Inbox icon in the top chrome. */
   inboxBadgeCount: number;
   setInboxBadgeCount: (count: number) => void;
-  /**
-   * A conversation running above a dashboard composer. It carries every prompt
-   * sent into it so far — the composer that opened it stays mounted and keeps
-   * feeding the same conversation.
-   */
+  /** A real personal-agent channel currently open above the dashboard. */
   pendingChat: PendingChat | null;
-  startChat: (prompt: string) => string;
+  startChat: (prompt: string, agent: WorkspaceAgent) => Promise<boolean>;
   /**
    * What a dashboard composer submits: appends to the open conversation, or
    * starts one if none is running. Sending must never replace the conversation
    * the user is already in.
    */
-  sendChatPrompt: (prompt: string) => void;
+  sendChatPrompt: (prompt: string, agent: WorkspaceAgent) => Promise<boolean>;
+  retryChatSetup: () => Promise<boolean>;
   endChat: () => void;
   /**
    * Whether the dashboard's chat panel has dropped its column width and taken
@@ -59,7 +76,19 @@ type WorkspaceShellValue = {
   toggleChatExpanded: () => void;
 };
 
-export type PendingChat = { id: string; prompts: readonly string[] };
+export type PendingChat = {
+  /** The relay channel exists once setup has created it. */
+  channel: Channel | null;
+  agent: WorkspaceAgent;
+  title: string;
+  phase: "creating" | "ready" | "error";
+  error: string | null;
+};
+
+function personalChatTitle(prompt: string): string {
+  const compact = prompt.replaceAll(/\s+/g, " ").trim();
+  return compact.length > 48 ? `${compact.slice(0, 48)}…` : compact;
+}
 
 const WorkspaceShellContext = React.createContext<WorkspaceShellValue | null>(
   null,
@@ -70,9 +99,9 @@ export function WorkspaceShellProvider({
 }: {
   children: React.ReactNode;
 }) {
+  const queryClient = useQueryClient();
   const [area, setAreaState] = React.useState<WorkspaceArea>("home");
-  const [activeAgentId, setActiveAgentId] =
-    React.useState<string>(CONDUCTOR_PERSONA_ID);
+  const [activeAgentId, setActiveAgentId] = React.useState<string>("");
   const [activeApp, setActiveApp] = React.useState<string | null>(null);
   const [resourceScope, setResourceScope] =
     React.useState<ResourceScope>("home");
@@ -82,35 +111,158 @@ export function WorkspaceShellProvider({
   const [pendingChat, setPendingChat] = React.useState<PendingChat | null>(
     null,
   );
+  const [chatSetup, setChatSetup] = React.useState<PersonalChatSetupState>(
+    INITIAL_PERSONAL_CHAT_SETUP,
+  );
+  const chatSetupRef = React.useRef(chatSetup);
+  const pendingChatRef = React.useRef<PendingChat | null>(null);
   const [isChatExpanded, setIsChatExpanded] = React.useState(false);
 
-  // Mock for now: the prompt becomes the conversation's opening message and the
-  // agent replies from a fixture. Wiring this to a real run is the next step.
-  const startChat = React.useCallback((prompt: string) => {
-    const id = `draft-${crypto.randomUUID()}`;
-    setPendingChat({ id, prompts: [prompt] });
-    return id;
-  }, []);
+  const setActivePersonalChat = React.useCallback(
+    (next: PendingChat | null) => {
+      pendingChatRef.current = next;
+      setPendingChat(next);
+    },
+    [],
+  );
 
-  // Appends rather than replacing: the composer stays put while the panel is
-  // open, so a second Enter has to continue the conversation above it. Starting
-  // a fresh one there would throw away what the user is looking at.
-  const sendChatPrompt = React.useCallback((prompt: string) => {
-    setPendingChat((current) =>
-      current
-        ? { ...current, prompts: [...current.prompts, prompt] }
-        : { id: `draft-${crypto.randomUUID()}`, prompts: [prompt] },
-    );
-  }, []);
+  const dispatchChatSetup = React.useCallback(
+    (action: PersonalChatSetupAction) => {
+      const next = reducePersonalChatSetup(chatSetupRef.current, action);
+      chatSetupRef.current = next;
+      setChatSetup(next);
+      const chat = pendingChatRef.current;
+      if (chat) {
+        setActivePersonalChat({
+          ...chat,
+          channel: next.channel,
+          phase:
+            next.stage === "ready"
+              ? "ready"
+              : next.stage === "error"
+                ? "error"
+                : "creating",
+          error: next.error,
+        });
+      }
+      return next;
+    },
+    [setActivePersonalChat],
+  );
+
+  const runSetup = React.useCallback(
+    async (state: PersonalChatSetupState, workspaceAgent: WorkspaceAgent) => {
+      try {
+        const managed = await listManagedAgents();
+        const agent = managed.find(
+          (candidate) =>
+            candidate.pubkey.toLowerCase() ===
+            workspaceAgent.pubkey.toLowerCase(),
+        );
+        if (!agent)
+          throw new Error("The selected agent is no longer available.");
+        const deps: PersonalChatControllerDeps = {
+          startAgent: startManagedAgent,
+          createChannel,
+          attachAgent: async (channelId, managedAgent) => {
+            await attachManagedAgentToChannel(channelId, {
+              agent: managedAgent,
+              ensureRunning: false,
+            });
+          },
+          sendMessage: (channel, content, recipientPubkey) =>
+            sendChannelMessage(
+              channel.id,
+              content,
+              null,
+              [],
+              [recipientPubkey],
+            ),
+        };
+        const ready = await runPersonalChatSetup(
+          state,
+          agent,
+          deps,
+          dispatchChatSetup,
+        );
+        if (ready) {
+          // The conversation is already durable and usable. A transient cache
+          // refresh failure must not turn that successful send into a setup
+          // error or preserve a draft that was in fact delivered.
+          await queryClient
+            .invalidateQueries({ queryKey: channelsQueryKey })
+            .catch(() => undefined);
+        }
+        return ready;
+      } catch (error) {
+        dispatchChatSetup({
+          type: "failed",
+          error:
+            error instanceof Error
+              ? error.message
+              : "Could not start agent chat.",
+        });
+        return false;
+      }
+    },
+    [dispatchChatSetup, queryClient],
+  );
+
+  const startChat = React.useCallback(
+    async (prompt: string, agent: WorkspaceAgent) => {
+      const creating: PendingChat = {
+        channel: null,
+        agent,
+        title: personalChatTitle(prompt),
+        phase: "creating",
+        error: null,
+      };
+      setActivePersonalChat(creating);
+      const state = dispatchChatSetup({
+        type: "begin",
+        requestId: crypto.randomUUID(),
+        prompt,
+        agentPubkey: agent.pubkey,
+      });
+      return runSetup(state, agent);
+    },
+    [dispatchChatSetup, runSetup, setActivePersonalChat],
+  );
+
+  // Every follow-up uses the same channel. While setup is in progress we keep
+  // the composer available, but do not manufacture an in-memory transcript.
+  const sendChatPrompt = React.useCallback(
+    async (prompt: string, agent: WorkspaceAgent) => {
+      const current = pendingChatRef.current;
+      if (!current) {
+        return startChat(prompt, agent);
+      }
+      if (chatSetupRef.current.stage !== "ready") {
+        return false;
+      }
+      const state = dispatchChatSetup({ type: "send-existing", prompt });
+      return runSetup(state, current.agent);
+    },
+    [dispatchChatSetup, runSetup, startChat],
+  );
+
+  const retryChatSetup = React.useCallback(async () => {
+    const chat = pendingChatRef.current;
+    if (!chat || chatSetupRef.current.stage !== "error") return false;
+    const state = dispatchChatSetup({ type: "retry" });
+    return runSetup(state, chat.agent);
+  }, [dispatchChatSetup, runSetup]);
 
   // The connected app and the expanded width both belong to the conversation
   // they were set on, so they close with it. Left standing, either would
   // silently carry over onto the next chat that opens from the composer.
   const endChat = React.useCallback(() => {
-    setPendingChat(null);
+    setActivePersonalChat(null);
+    chatSetupRef.current = INITIAL_PERSONAL_CHAT_SETUP;
+    setChatSetup(INITIAL_PERSONAL_CHAT_SETUP);
     setActiveApp(null);
     setIsChatExpanded(false);
-  }, []);
+  }, [setActivePersonalChat]);
 
   const toggleChatExpanded = React.useCallback(() => {
     setIsChatExpanded((expanded) => !expanded);
@@ -140,6 +292,7 @@ export function WorkspaceShellProvider({
       pendingChat,
       startChat,
       sendChatPrompt,
+      retryChatSetup,
       endChat,
       isChatExpanded,
       toggleChatExpanded,
@@ -155,6 +308,7 @@ export function WorkspaceShellProvider({
       pendingChat,
       startChat,
       sendChatPrompt,
+      retryChatSetup,
       endChat,
       isChatExpanded,
       toggleChatExpanded,

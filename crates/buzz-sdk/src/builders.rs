@@ -5,14 +5,14 @@
 
 use buzz_core::{
     kind::{
-        KIND_AGENT_OBSERVER_FRAME, KIND_APPROVAL_DENY, KIND_APPROVAL_GRANT, KIND_DELETION,
-        KIND_DM_ADD_MEMBER, KIND_DM_OPEN, KIND_EMOJI_SET, KIND_GIT_ISSUE, KIND_GIT_PATCH,
-        KIND_GIT_PR_UPDATE, KIND_GIT_PULL_REQUEST, KIND_GIT_REPO_ANNOUNCEMENT,
-        KIND_GIT_STATUS_CLOSED, KIND_GIT_STATUS_DRAFT, KIND_GIT_STATUS_MERGED,
-        KIND_GIT_STATUS_OPEN, KIND_IA_ARCHIVE_REQUEST, KIND_IA_UNARCHIVE_REQUEST,
-        KIND_MODERATION_BAN, KIND_MODERATION_RESOLVE_REPORT, KIND_MODERATION_TIMEOUT,
-        KIND_MODERATION_UNBAN, KIND_MODERATION_UNTIMEOUT, KIND_PRESENCE_UPDATE, KIND_USER_STATUS,
-        KIND_WORKFLOW_DEF, KIND_WORKFLOW_TRIGGER,
+        KIND_AGENT_OBSERVER_FRAME, KIND_AGENT_TOOL_ACTIVITY, KIND_APPROVAL_DENY,
+        KIND_APPROVAL_GRANT, KIND_DELETION, KIND_DM_ADD_MEMBER, KIND_DM_OPEN, KIND_EMOJI_SET,
+        KIND_GIT_ISSUE, KIND_GIT_PATCH, KIND_GIT_PR_UPDATE, KIND_GIT_PULL_REQUEST,
+        KIND_GIT_REPO_ANNOUNCEMENT, KIND_GIT_STATUS_CLOSED, KIND_GIT_STATUS_DRAFT,
+        KIND_GIT_STATUS_MERGED, KIND_GIT_STATUS_OPEN, KIND_IA_ARCHIVE_REQUEST,
+        KIND_IA_UNARCHIVE_REQUEST, KIND_MODERATION_BAN, KIND_MODERATION_RESOLVE_REPORT,
+        KIND_MODERATION_TIMEOUT, KIND_MODERATION_UNBAN, KIND_MODERATION_UNTIMEOUT,
+        KIND_PRESENCE_UPDATE, KIND_USER_STATUS, KIND_WORKFLOW_DEF, KIND_WORKFLOW_TRIGGER,
     },
     observer::{
         content_looks_like_nip44, OBSERVER_AGENT_TAG, OBSERVER_FRAME_CONTROL, OBSERVER_FRAME_TAG,
@@ -272,6 +272,25 @@ pub fn build_agent_observer_frame(
         encrypted_content,
     )
     .tags(tags))
+}
+
+/// Build a durable, channel-scoped summary for a completed agent tool call.
+///
+/// `activity` is already redacted by [`buzz_core::agent_tool_activity`]; raw
+/// observer frames must continue through the encrypted ephemeral path.
+pub fn build_agent_tool_activity(
+    channel_id: Uuid,
+    activity: &buzz_core::agent_tool_activity::AgentToolActivity,
+) -> Result<EventBuilder, SdkError> {
+    let content = serde_json::to_string(activity).map_err(|error| {
+        SdkError::InvalidInput(format!("tool activity serialization failed: {error}"))
+    })?;
+    check_content(&content, 8 * 1024)?;
+    let tags = vec![
+        tag(&["h", &channel_id.to_string()])?,
+        tag(&["tool_call", &activity.tool_call_id])?,
+    ];
+    Ok(EventBuilder::new(Kind::Custom(KIND_AGENT_TOOL_ACTIVITY as u16), content).tags(tags))
 }
 
 /// Build a forum post thread root (kind 45001).
@@ -597,7 +616,7 @@ pub fn build_leave(channel_id: Uuid) -> Result<EventBuilder, SdkError> {
     Ok(EventBuilder::new(Kind::Custom(9022), "").tags(tags))
 }
 
-/// Build a NIP-29 edit-metadata event for name/about/visibility/ttl (kind 9002).
+/// Build a NIP-29 edit-metadata event for name/about/visibility/ttl/conversation kind (kind 9002).
 ///
 /// `ttl`: outer `None` leaves it unchanged; `Some(Some(secs))` sets the
 /// ephemeral timeout; `Some(None)` clears it (emits `["ttl", ""]`).
@@ -607,10 +626,17 @@ pub fn build_update_channel(
     about: Option<&str>,
     visibility: Option<&str>,
     ttl: Option<Option<i32>>,
+    conversation_kind: Option<Option<buzz_core::channel::ChannelConversationKind>>,
 ) -> Result<EventBuilder, SdkError> {
-    if name.is_none() && about.is_none() && visibility.is_none() && ttl.is_none() {
+    if name.is_none()
+        && about.is_none()
+        && visibility.is_none()
+        && ttl.is_none()
+        && conversation_kind.is_none()
+    {
         return Err(SdkError::InvalidTag(
-            "at least one of name, about, visibility, or ttl must be provided".into(),
+            "at least one of name, about, visibility, ttl, or conversation_kind must be provided"
+                .into(),
         ));
     }
     if let Some(v) = visibility {
@@ -645,6 +671,10 @@ pub fn build_update_channel(
             None => tags.push(tag(&["ttl", ""])?),
         }
     }
+    if let Some(conversation_kind) = conversation_kind {
+        let value = conversation_kind.map_or("", |kind| kind.as_str());
+        tags.push(tag(&["conversation_kind", value])?);
+    }
     Ok(EventBuilder::new(Kind::Custom(9002), "").tags(tags))
 }
 
@@ -678,6 +708,7 @@ pub fn build_create_channel(
     channel_type: Option<ChannelKind>,
     about: Option<&str>,
     ttl: Option<i32>,
+    conversation_kind: Option<buzz_core::channel::ChannelConversationKind>,
 ) -> Result<EventBuilder, SdkError> {
     let name = buzz_core::channel::canonical_channel_name(name);
     if name.trim().is_empty() {
@@ -695,6 +726,9 @@ pub fn build_create_channel(
     }
     if let Some(secs) = ttl {
         tags.push(tag(&["ttl", &secs.to_string()])?);
+    }
+    if let Some(conversation_kind) = conversation_kind {
+        tags.push(tag(&["conversation_kind", conversation_kind.as_str()])?);
     }
     Ok(EventBuilder::new(Kind::Custom(9007), "").tags(tags))
 }
@@ -1940,6 +1974,23 @@ mod tests {
     }
 
     #[test]
+    fn agent_tool_activity_is_channel_scoped_and_durable() {
+        let channel_id = uuid();
+        let activity = buzz_core::agent_tool_activity::AgentToolActivity::new(
+            "tool-1",
+            "Read file",
+            "completed",
+            "done",
+        );
+        let event = sign(build_agent_tool_activity(channel_id, &activity).unwrap());
+
+        assert_eq!(event.kind.as_u16(), 44201);
+        assert!(has_tag(&event, "h", &channel_id.to_string()));
+        assert!(has_tag(&event, "tool_call", "tool-1"));
+        assert!(event.content.contains("Read file"));
+    }
+
+    #[test]
     fn message_direct_reply() {
         let cid = uuid();
         let eid = event_id();
@@ -2410,7 +2461,8 @@ mod tests {
     fn update_channel_name_and_about() {
         let cid = uuid();
         let ev = sign(
-            build_update_channel(cid, Some("new-name"), Some("new about"), None, None).unwrap(),
+            build_update_channel(cid, Some("new-name"), Some("new about"), None, None, None)
+                .unwrap(),
         );
         assert_eq!(ev.kind.as_u16(), 9002);
         assert!(has_tag(&ev, "name", "new-name"));
@@ -2419,15 +2471,16 @@ mod tests {
 
     #[test]
     fn update_channel_strips_all_leading_hashes_from_name() {
-        let ev =
-            sign(build_update_channel(uuid(), Some("  ###new-name  "), None, None, None).unwrap());
+        let ev = sign(
+            build_update_channel(uuid(), Some("  ###new-name  "), None, None, None, None).unwrap(),
+        );
         assert!(has_tag(&ev, "name", "new-name"));
     }
 
     #[test]
     fn update_channel_rejects_hash_only_name() {
         assert!(matches!(
-            build_update_channel(uuid(), Some("  ###  "), None, None, None),
+            build_update_channel(uuid(), Some("  ###  "), None, None, None, None),
             Err(SdkError::InvalidTag(_))
         ));
     }
@@ -2435,8 +2488,9 @@ mod tests {
     #[test]
     fn update_channel_visibility_and_ttl() {
         let cid = uuid();
-        let ev =
-            sign(build_update_channel(cid, None, None, Some("private"), Some(Some(3600))).unwrap());
+        let ev = sign(
+            build_update_channel(cid, None, None, Some("private"), Some(Some(3600)), None).unwrap(),
+        );
         assert_eq!(ev.kind.as_u16(), 9002);
         assert!(has_tag(&ev, "visibility", "private"));
         assert!(has_tag(&ev, "ttl", "3600"));
@@ -2445,15 +2499,23 @@ mod tests {
     #[test]
     fn update_channel_clears_ttl() {
         let cid = uuid();
-        let ev = sign(build_update_channel(cid, None, None, None, Some(None)).unwrap());
+        let ev = sign(build_update_channel(cid, None, None, None, Some(None), None).unwrap());
         assert!(has_tag(&ev, "ttl", ""));
+    }
+
+    #[test]
+    fn update_channel_clears_personal_conversation_kind() {
+        let cid = uuid();
+        let ev = sign(build_update_channel(cid, None, None, None, None, Some(None)).unwrap());
+
+        assert!(has_tag(&ev, "conversation_kind", ""));
     }
 
     #[test]
     fn update_channel_invalid_visibility_rejected() {
         let cid = uuid();
         assert!(matches!(
-            build_update_channel(cid, None, None, Some("secret"), None),
+            build_update_channel(cid, None, None, Some("secret"), None, None),
             Err(SdkError::InvalidTag(_))
         ));
     }
@@ -2462,7 +2524,7 @@ mod tests {
     fn update_channel_no_fields_rejected() {
         let cid = uuid();
         assert!(matches!(
-            build_update_channel(cid, None, None, None, None),
+            build_update_channel(cid, None, None, None, None, None),
             Err(SdkError::InvalidTag(_))
         ));
     }
@@ -2494,6 +2556,7 @@ mod tests {
                 Some(ChannelKind::Stream),
                 Some("General chat"),
                 None,
+                None,
             )
             .unwrap(),
         );
@@ -2505,6 +2568,25 @@ mod tests {
     }
 
     #[test]
+    fn create_channel_emits_personal_conversation_kind() {
+        let cid = uuid();
+        let ev = sign(
+            build_create_channel(
+                cid,
+                "agent planning",
+                Some(Visibility::Private),
+                Some(ChannelKind::Stream),
+                None,
+                None,
+                Some(buzz_core::channel::ChannelConversationKind::PersonalAgent),
+            )
+            .unwrap(),
+        );
+
+        assert!(has_tag(&ev, "conversation_kind", "personal_agent"));
+    }
+
+    #[test]
     fn create_channel_minimal() {
         let cid = uuid();
         let ev = sign(
@@ -2513,6 +2595,7 @@ mod tests {
                 "dev",
                 None::<Visibility>,
                 None::<ChannelKind>,
+                None,
                 None,
                 None,
             )
@@ -2532,6 +2615,7 @@ mod tests {
                 None::<ChannelKind>,
                 None,
                 None,
+                None,
             )
             .unwrap(),
         );
@@ -2546,6 +2630,7 @@ mod tests {
                 "  ###  ",
                 None::<Visibility>,
                 None::<ChannelKind>,
+                None,
                 None,
                 None,
             ),
@@ -2564,6 +2649,7 @@ mod tests {
                 Some(ChannelKind::Stream),
                 None,
                 Some(3600),
+                None,
             )
             .unwrap(),
         );

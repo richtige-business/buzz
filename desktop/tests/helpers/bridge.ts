@@ -236,6 +236,12 @@ type MockBridgeOptions = {
   addChannelMembersDelayMs?: number;
   /** Sequenced add-member failures. A string fails that call; null succeeds. */
   addChannelMembersErrors?: (string | null)[];
+  /**
+   * Split the deterministic personal-agent turn into stages released by
+   * `__BUZZ_E2E_ADVANCE_AGENT_TURN__()`, so a spec can assert the live token
+   * stream and the running tool call before the durable events land.
+   */
+  stagePersonalAgentTurn?: boolean;
   channelMembersReadDelayMs?: number;
   channelsReadError?: string;
   /** Reject successive mock `get_channels` calls, then resume. */

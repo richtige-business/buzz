@@ -51,6 +51,22 @@ for await (const line of input) {
       break;
     case "session/prompt": {
       const prompt = textFromPrompt(request.params);
+      const toolCallId = `fake-tool-${sessionCounter}`;
+      write({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: request.params?.sessionId,
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId,
+            status: "executing",
+            title: "Inspect workspace",
+            kind: "read_file",
+            rawInput: { path: "README.md" },
+          },
+        },
+      });
       const ids = [...prompt.matchAll(/\bAE-ID:([A-Za-z0-9._:-]+)\b/g)].map(
         (match) => match[1],
       );
@@ -63,6 +79,22 @@ for await (const line of input) {
           update: {
             sessionUpdate: "agent_message_chunk",
             content: { type: "text", text: ack },
+          },
+        },
+      });
+      write({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: request.params?.sessionId,
+          update: {
+            sessionUpdate: "tool_call_update",
+            toolCallId,
+            status: "completed",
+            title: "Inspect workspace",
+            kind: "read_file",
+            rawInput: { path: "README.md" },
+            content: { type: "text", text: "Workspace inspected." },
           },
         },
       });
