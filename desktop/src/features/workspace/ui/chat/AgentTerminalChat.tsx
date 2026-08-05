@@ -15,8 +15,9 @@ import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
 import { CONDUCTOR_TONE } from "@/features/workspace/model/agentTone";
 import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
 import { usePersonalConversationPromotion } from "@/features/workspace/model/usePersonalConversationPromotion";
-import { filterSupersededLiveTools } from "@/features/workspace/model/agentConversationTimeline";
+import { selectVisibleLiveItems } from "@/features/workspace/model/agentConversationTimeline";
 import { useAgentTranscript } from "@/features/agents/ui/useObserverEvents";
+import { useActiveAgentTurns } from "@/features/agents/activeAgentTurnsStore";
 import type { TranscriptItem } from "@/features/agents/ui/agentSessionTypes";
 import {
   useChannelMessagesQuery,
@@ -92,6 +93,13 @@ export function AgentTerminalChat({
   const isOverlay = variant === "overlay";
   const [membersOpen, setMembersOpen] = React.useState(false);
   usePersonalConversationPromotion(channel);
+  const activeTurns = useActiveAgentTurns(agent?.pubkey);
+  const isTurnRunning = React.useMemo(
+    () =>
+      Boolean(channel) &&
+      activeTurns.some((turn) => turn.channelId === channel?.id),
+    [activeTurns, channel],
+  );
   const liveTranscript = useAgentTranscript(Boolean(channel), agent?.pubkey);
   const liveItems = React.useMemo(
     () =>
@@ -131,12 +139,15 @@ export function AgentTerminalChat({
         ),
     [messagesQuery.data],
   );
-  const visibleLiveItems = React.useMemo(() => {
-    const durableToolCallIds = new Set(
-      durableToolActivities.map((activity) => activity.toolCallId),
-    );
-    return filterSupersededLiveTools(liveItems, durableToolCallIds);
-  }, [durableToolActivities, liveItems]);
+  const visibleLiveItems = React.useMemo(
+    () =>
+      selectVisibleLiveItems(
+        liveItems,
+        new Set(durableToolActivities.map((activity) => activity.toolCallId)),
+        isTurnRunning,
+      ),
+    [durableToolActivities, isTurnRunning, liveItems],
+  );
 
   return (
     <div

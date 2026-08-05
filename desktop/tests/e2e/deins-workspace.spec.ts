@@ -78,6 +78,9 @@ test.beforeEach(async ({ page }, testInfo) => {
     ...(testInfo.title.startsWith("08b")
       ? { addChannelMembersErrors: ["members unavailable", null] }
       : {}),
+    ...(testInfo.title.startsWith("08c")
+      ? { stagePersonalAgentTurn: true }
+      : {}),
   });
 });
 
@@ -549,6 +552,79 @@ test("08b — failed setup retains the draft and retry reuses its channel", asyn
   );
   expect(createCalls).toBe(1);
 });
+
+test("08c — the live token stream and tool call render, then reconcile", async ({
+  page,
+}) => {
+  await gotoApp(page, "/");
+
+  // The staged turn holds each step until the spec releases it, so these
+  // assertions describe the intermediate live states rather than racing a
+  // timer against the completed turn.
+  const prompt = "Stream the workspace audit";
+  await page.getByTestId("workspace-composer-input").fill(prompt);
+  await page.getByTestId("workspace-composer-send").click();
+  const panel = page.getByTestId("workspace-chat-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("terminal-user-message")).toHaveText(prompt);
+
+  // Stage 1: the tool is running and the first delta has arrived. Neither the
+  // durable summary nor the completed prose exists yet.
+  const tokenStream = panel.getByTestId("terminal-token-stream");
+  await expect(tokenStream).toHaveText("I inspected the workspace");
+  await expect(panel.getByTestId("terminal-live-tool-call")).toHaveCount(1);
+  await expect(panel.getByTestId("terminal-live-tool-call")).toContainText(
+    "Running…",
+  );
+  await expect(panel.getByTestId("terminal-durable-tool-call")).toHaveCount(0);
+
+  // Stage 2: a second delta grows the same stream in place — proving tokens
+  // arrive incrementally rather than as one block at the end.
+  await advanceAgentTurn(page);
+  await expect(tokenStream).toHaveText(
+    "I inspected the workspace and I’m ready to continue.",
+  );
+  await expect(panel.getByTestId("terminal-durable-tool-call")).toHaveCount(0);
+
+  // Stage 3: the turn completes. The durable tool summary appears exactly
+  // once, and the live representations reconcile away instead of doubling.
+  await advanceAgentTurn(page);
+  await expect(panel.getByTestId("terminal-durable-tool-call")).toHaveCount(1);
+  await expect(panel.getByTestId("terminal-live-tool-call")).toHaveCount(0);
+  await expect(panel.getByTestId("terminal-token-stream")).toHaveCount(0);
+  await expect(
+    panel.getByText("I inspected the workspace and I’m ready to continue.", {
+      exact: true,
+    }),
+  ).toHaveCount(1);
+
+  // Closing is a view operation: reopening the same channel replays the
+  // durable timeline and must not resurrect any live state.
+  await panel.getByTestId("terminal-open-close").click();
+  const recentChat = page
+    .locator('[data-testid^="workspace-recent-chat-"]')
+    .filter({ hasText: prompt });
+  await expect(recentChat).toHaveCount(1);
+  await recentChat.click();
+  await expect(page).toHaveURL(/#\/chats\/[0-9a-f-]+$/);
+  await expect(page.getByTestId("terminal-user-message")).toHaveText(prompt);
+  await expect(page.getByTestId("terminal-durable-tool-call")).toHaveCount(1);
+  await expect(page.getByTestId("terminal-live-tool-call")).toHaveCount(0);
+  await expect(page.getByTestId("terminal-token-stream")).toHaveCount(0);
+  await expect(
+    page.getByText("I inspected the workspace and I’m ready to continue.", {
+      exact: true,
+    }),
+  ).toHaveCount(1);
+});
+
+/** Release the next stage of the staged personal-agent turn. */
+async function advanceAgentTurn(page: Page) {
+  await page.waitForFunction(
+    () => typeof window.__BUZZ_E2E_ADVANCE_AGENT_TURN__ === "function",
+  );
+  await page.evaluate(() => window.__BUZZ_E2E_ADVANCE_AGENT_TURN__?.());
+}
 
 test("09 — Plugins and Marketplace stay separate surfaces", async ({
   page,

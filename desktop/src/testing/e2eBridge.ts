@@ -19,6 +19,7 @@ import {
   injectObserverEventsForE2E,
   syncAgentObserverEvents,
 } from "@/features/agents/observerRelayStore";
+import type { ObserverEvent } from "@/features/agents/ui/agentSessionTypes";
 import {
   CUSTOM_EMOJI_SET_D_TAG,
   KIND_EMOJI_SET,
@@ -349,6 +350,14 @@ type E2eConfig = {
     // Seed rows returned by `list_save_subscriptions`. Each entry uses the same
     // snake_case wire shape the Rust backend returns so tests can drive the
     // LocalArchiveSettingsCard without a real SQLite database.
+    /**
+     * Split the deterministic personal-agent turn into test-released stages so
+     * a spec can assert the intermediate live states — the growing token stream
+     * and the running tool call — before the durable events land. The first
+     * stage runs on send; every later stage waits for
+     * `__BUZZ_E2E_ADVANCE_AGENT_TURN__()`. Off = the whole turn lands at once.
+     */
+    stagePersonalAgentTurn?: boolean;
     observerArchiveDefaultEnabled?: boolean;
     /**
      * Delay (ms) applied to `observer_archive_default_enabled` so E2E tests
@@ -1195,6 +1204,13 @@ declare global {
     /** Count of `get_event` invocations for the current defer-target ID since
      *  the last time `__BUZZ_E2E_DEFER_GET_EVENT__` was set. */
     __BUZZ_E2E_GET_EVENT_CALL_COUNT__?: number;
+    /**
+     * Release the next stage of a staged personal-agent turn (see the
+     * `stagePersonalAgentTurn` mock option) and return how many stages are
+     * still pending. Lets a spec step a live turn forward on its own clock
+     * instead of sleeping against a racing timer.
+     */
+    __BUZZ_E2E_ADVANCE_AGENT_TURN__?: () => number;
   }
 }
 
@@ -8693,7 +8709,11 @@ async function handleSendChannelMessage(
       ]);
       recordMockMessage(args.channelId, event);
       emitMockLiveEvent(args.channelId, event);
-      emitMockPersonalAgentTurn(args.channelId, args.mentionPubkeys ?? []);
+      emitMockPersonalAgentTurn(
+        args.channelId,
+        args.mentionPubkeys ?? [],
+        config,
+      );
 
       return {
         event_id: event.id,
@@ -8806,6 +8826,7 @@ async function handleSendChannelMessage(
 function emitMockPersonalAgentTurn(
   channelId: string,
   mentionPubkeys: readonly string[],
+  config: E2eConfig | undefined,
 ): void {
   const channel = mockChannels.find((candidate) => candidate.id === channelId);
   if (channel?.conversation_kind !== "personal_agent") return;
@@ -8820,27 +8841,148 @@ function emitMockPersonalAgentTurn(
 
   const toolCallId = `mock-tool-${mockEventId().slice(0, 12)}`;
   const tags = [["h", channelId]];
-  const tool = createMockEvent(
-    KIND_AGENT_TOOL_ACTIVITY,
-    JSON.stringify({
-      toolCallId,
-      title: "Inspect workspace",
-      status: "completed",
-      result: "Workspace context loaded.",
-    }),
-    tags,
-    agent.pubkey,
-  );
-  const reply = createMockEvent(
-    9,
-    "I inspected the workspace and I’m ready to continue.",
-    tags,
-    agent.pubkey,
-  );
-  for (const event of [tool, reply]) {
-    recordMockMessage(channelId, event);
-    emitMockLiveEvent(channelId, event);
+  const emitDurable = () => {
+    const tool = createMockEvent(
+      KIND_AGENT_TOOL_ACTIVITY,
+      JSON.stringify({
+        toolCallId,
+        title: "Inspect workspace",
+        status: "completed",
+        result: "Workspace context loaded.",
+      }),
+      tags,
+      agent.pubkey,
+    );
+    const reply = createMockEvent(
+      9,
+      MOCK_AGENT_TURN_CHUNKS.join(""),
+      tags,
+      agent.pubkey,
+    );
+    for (const event of [tool, reply]) {
+      recordMockMessage(channelId, event);
+      emitMockLiveEvent(channelId, event);
+    }
+  };
+
+  if (!config?.mock?.stagePersonalAgentTurn) {
+    emitDurable();
+    return;
   }
+
+  // Staged: the live observer frames arrive first, exactly as the ACP harness
+  // publishes them, so a spec can assert the token stream growing and the tool
+  // call running before the durable summary supersedes them.
+  const turnId = `mock-turn-${toolCallId}`;
+  const observerFrame = (
+    kind: string,
+    payload: ObserverEvent["payload"],
+  ): ObserverEvent => ({
+    seq: nextMockObserverSeq(),
+    timestamp: new Date().toISOString(),
+    kind,
+    agentIndex: 0,
+    channelId,
+    sessionId: turnId,
+    turnId,
+    payload,
+  });
+  const emitFrames = (frames: readonly ObserverEvent[]) => {
+    injectObserverEventsForE2E(agent.pubkey, [...frames]);
+  };
+  const updateFrames = (updates: readonly Record<string, unknown>[]) =>
+    updates.map((update) =>
+      observerFrame("acp_read", {
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { sessionId: turnId, update },
+      }),
+    );
+  // The harness brackets a turn with its lifecycle markers, and their order
+  // matters: a marker landing mid-turn seals the open assistant message, so a
+  // `turn_started` emitted after the first delta would split one growing
+  // stream into two paragraphs.
+  const turnMarker = (kind: "turn_started" | "turn_completed") => {
+    const marker = observerFrame(kind, null);
+    syncAgentTurnsFromEvents(agent.pubkey, [marker]);
+    return marker;
+  };
+
+  const toolIdentity = {
+    toolCallId,
+    title: "Inspect workspace",
+    kind: "read_file",
+    rawInput: { path: "README.md" },
+  };
+
+  queueMockAgentTurnStages([
+    () =>
+      emitFrames([
+        turnMarker("turn_started"),
+        ...updateFrames([
+          { sessionUpdate: "tool_call", status: "executing", ...toolIdentity },
+          {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: MOCK_AGENT_TURN_CHUNKS[0] },
+          },
+        ]),
+      ]),
+    () =>
+      emitFrames(
+        updateFrames([
+          {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: MOCK_AGENT_TURN_CHUNKS[1] },
+          },
+        ]),
+      ),
+    () => {
+      emitFrames([
+        ...updateFrames([
+          {
+            sessionUpdate: "tool_call_update",
+            status: "completed",
+            ...toolIdentity,
+            content: { type: "text", text: "Workspace context loaded." },
+          },
+        ]),
+        turnMarker("turn_completed"),
+      ]);
+      emitDurable();
+    },
+  ]);
+}
+
+/**
+ * The staged assistant deltas. Concatenated they are byte-identical to the
+ * durable reply, so a spec can prove the completed prose renders exactly once
+ * rather than alongside a leftover live copy.
+ */
+const MOCK_AGENT_TURN_CHUNKS = [
+  "I inspected the workspace",
+  " and I’m ready to continue.",
+] as const;
+
+let mockObserverSeq = 0;
+const nextMockObserverSeq = () => {
+  mockObserverSeq += 1;
+  return mockObserverSeq;
+};
+
+/** Stages of a staged personal-agent turn still waiting to be released. */
+let pendingMockAgentTurnStages: Array<() => void> = [];
+
+function queueMockAgentTurnStages(stages: ReadonlyArray<() => void>): void {
+  const [first, ...rest] = stages;
+  pendingMockAgentTurnStages = [...rest];
+  first?.();
+}
+
+function advanceMockAgentTurn(): number {
+  const [next, ...rest] = pendingMockAgentTurnStages;
+  pendingMockAgentTurnStages = rest;
+  next?.();
+  return pendingMockAgentTurnStages.length;
 }
 
 async function handleSendManagedAgentChannelMessage(
@@ -9906,6 +10048,7 @@ export function maybeInstallE2eTauriMocks() {
   window.__BUZZ_E2E_SEED_OBSERVER_EVENTS__ = ({ agentPubkey, events }) => {
     injectObserverEventsForE2E(agentPubkey, events);
   };
+  window.__BUZZ_E2E_ADVANCE_AGENT_TURN__ = () => advanceMockAgentTurn();
   const meshNodeStatus = (
     state: "off" | "running",
     mode: "serve" | "client" | null,
