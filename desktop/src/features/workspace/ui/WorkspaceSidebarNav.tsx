@@ -21,9 +21,7 @@ import {
   WORKSPACE_DASHBOARD_NAV,
   WORKSPACE_RESOURCE_NAV,
 } from "@/features/workspace/model/workspaceNavigation";
-import {
-  COUNCIL_ENTRIES,
-} from "@/features/workspace/model/workspaceResourceData";
+import { COUNCIL_ENTRIES } from "@/features/workspace/model/workspaceResourceData";
 import { useChannelsQuery } from "@/features/channels/hooks";
 import { recentPersonalAgentConversations } from "@/features/workspace/model/personalAgentConversations";
 

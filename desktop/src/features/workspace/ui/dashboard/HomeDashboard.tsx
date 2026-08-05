@@ -33,9 +33,7 @@ const WIDGETS = [
         footer={
           <>
             <span>Oldest waiting 42 min</span>
-            <b className="ml-auto font-semibold text-foreground">
-              Review 5 →
-            </b>
+            <b className="ml-auto font-semibold text-foreground">Review 5 →</b>
           </>
         }
         headline="Five actions await approval"
@@ -79,9 +77,7 @@ const WIDGETS = [
         footer={
           <>
             <span>{agentName}</span>
-            <b className="ml-auto font-semibold text-foreground">
-              View runs →
-            </b>
+            <b className="ml-auto font-semibold text-foreground">View runs →</b>
           </>
         }
         headline="Three automations run before you start tomorrow"

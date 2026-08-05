@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  CONDUCTOR_PERSONA_ID,
-  WELCOME_TEAM_STARTERS,
-} from "./welcomeGuide.ts";
+import { CONDUCTOR_PERSONA_ID, WELCOME_TEAM_STARTERS } from "./welcomeGuide.ts";
 
 test("the conductor is the lead and comes first", () => {
   assert.equal(WELCOME_TEAM_STARTERS[0].personaId, CONDUCTOR_PERSONA_ID);
@@ -41,7 +38,10 @@ test("no prompt promises Cortex access the runtime does not have", () => {
   for (const starter of WELCOME_TEAM_STARTERS) {
     const prompt = starter.systemPrompt.toLowerCase();
     for (const forbidden of ["cortex", "brain", "vault"]) {
-      assert.ok(!prompt.includes(forbidden), `${starter.name} claims ${forbidden}`);
+      assert.ok(
+        !prompt.includes(forbidden),
+        `${starter.name} claims ${forbidden}`,
+      );
     }
   }
 });

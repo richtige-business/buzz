@@ -15,11 +15,17 @@ test("a non-conductor never takes the conductor tone", () => {
 });
 
 test("derivation is stable for the same persona id", () => {
-  assert.equal(agentTone("builtin:honey", false), agentTone("builtin:honey", false));
+  assert.equal(
+    agentTone("builtin:honey", false),
+    agentTone("builtin:honey", false),
+  );
 });
 
 test("the welcome team's two specialists get distinct tones", () => {
-  assert.notEqual(agentTone("builtin:honey", false), agentTone("builtin:bumble", false));
+  assert.notEqual(
+    agentTone("builtin:honey", false),
+    agentTone("builtin:bumble", false),
+  );
 });
 
 test("the reference's named roles keep the tones it assigned them", () => {

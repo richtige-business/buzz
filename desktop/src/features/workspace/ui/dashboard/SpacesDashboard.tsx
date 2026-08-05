@@ -55,9 +55,7 @@ const WIDGETS = [
         footer={
           <>
             <span>Oldest waiting 42 min</span>
-            <b className="ml-auto font-semibold text-foreground">
-              Review 7 →
-            </b>
+            <b className="ml-auto font-semibold text-foreground">Review 7 →</b>
           </>
         }
         headline="Seven actions await approval"
@@ -103,9 +101,7 @@ const WIDGETS = [
         footer={
           <>
             <span>98.4% success this week</span>
-            <b className="ml-auto font-semibold text-foreground">
-              View runs →
-            </b>
+            <b className="ml-auto font-semibold text-foreground">View runs →</b>
           </>
         }
         headline="All twelve workflows are healthy"

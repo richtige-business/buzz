@@ -79,21 +79,11 @@ export type SetChannelPurposeInput = {
   purpose: string;
 };
 
-export type CanvasResponse = {
-  content: string | null;
-  updatedAt: number | null;
-  author: string | null;
-};
-
-export type SetCanvasInput = {
-  channelId: string;
-  content: string;
-};
-
-export type SetCanvasResult = {
-  ok: boolean;
-  eventId: string;
-};
+export type {
+  CanvasResponse,
+  SetCanvasInput,
+  SetCanvasResult,
+} from "./canvasTypes";
 
 export type AddChannelMembersInput = {
   channelId: string;
