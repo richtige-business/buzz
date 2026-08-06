@@ -128,7 +128,7 @@ fn project_owner_identity(
             "Only the repository owner or the owner of its managed agent can merge pull requests."
                 .to_string()
         })?;
-    if let Some(error) = spawn_key_refusal(record) {
+    if let Some(error) = spawn_key_refusal(record, None) {
         return Err(error);
     }
     let keys = Keys::parse(&record.private_key_nsec)

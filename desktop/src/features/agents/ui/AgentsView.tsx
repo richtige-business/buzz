@@ -34,6 +34,8 @@ import { useGlobalAgentConfig } from "@/features/agents/useGlobalAgentConfig";
 import { Button } from "@/shared/ui/button";
 import { PageHeader } from "@/shared/ui/PageHeader";
 import { getInheritedAgentDefaults } from "./bakedEnvHelpers";
+import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
+import { createdAgentSelectionId } from "@/features/workspace/model/workspaceAgentSelection";
 
 export function AgentsView() {
   const { openPersonaProfilePanel, openProfilePanel } = useProfilePanel();
@@ -42,12 +44,18 @@ export function AgentsView() {
   const inheritedDefaults = getInheritedAgentDefaults(globalConfig, bakedEnv);
   const agents = useManagedAgentActions();
   const personas = usePersonaActions();
+  const workspaceShell = useOptionalWorkspaceShell();
   const teamImportInputRef = React.useRef<HTMLInputElement | null>(null);
   const aiDefaultsTriggerRef = React.useRef<HTMLButtonElement>(null);
   const [isAiDefaultsOpen, setIsAiDefaultsOpen] = React.useState(false);
   // Exclusivity: create never sets `personaDialogState` (edit/dup/import do),
   // so the create-mode and definition-edit AgentDialog mounts never coexist.
   const [isCreateDialogOpen, setIsCreateDialogOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    const pubkey = createdAgentSelectionId(personas.createdAgent);
+    if (pubkey) workspaceShell?.setActiveAgentId(pubkey);
+  }, [personas.createdAgent, workspaceShell]);
 
   function openUnifiedCreate() {
     personas.prepareCreate();

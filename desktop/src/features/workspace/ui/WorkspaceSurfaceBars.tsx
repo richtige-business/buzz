@@ -1,3 +1,4 @@
+import * as React from "react";
 import { useLocation } from "@tanstack/react-router";
 
 import { useAppNavigation } from "@/app/navigation/useAppNavigation";
@@ -28,6 +29,19 @@ export function WorkspaceSurfaceBars({
   const location = useLocation();
   const { goAgents, goHome } = useAppNavigation();
   const { agents } = useWorkspaceAgents();
+
+  React.useEffect(() => {
+    if (
+      !shell ||
+      agents.length === 0 ||
+      agents.some((agent) => agent.id === shell.activeAgentId)
+    ) {
+      return;
+    }
+    shell.setActiveAgentId(
+      (agents.find((agent) => agent.conductor) ?? agents[0]).id,
+    );
+  }, [agents, shell]);
 
   if (!shell) {
     return null;

@@ -99,6 +99,43 @@ impl FromStr for ChannelType {
     }
 }
 
+/// Optional classification for a channel conversation surface.
+///
+/// This classification is deliberately separate from [`ChannelType`]: a
+/// personal agent conversation is still a normal private stream channel and
+/// uses the same NIP-29 membership, message, and storage paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelConversationKind {
+    /// A private two-member conversation between a human and a managed agent.
+    PersonalAgent,
+}
+
+impl ChannelConversationKind {
+    /// Canonical wire and storage representation.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PersonalAgent => "personal_agent",
+        }
+    }
+}
+
+impl fmt::Display for ChannelConversationKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for ChannelConversationKind {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "personal_agent" => Ok(Self::PersonalAgent),
+            other => Err(format!("unknown channel conversation kind: {other:?}")),
+        }
+    }
+}
+
 /// A member's role within a channel.
 ///
 /// The hierarchy for permission checks is: Owner > Admin > Member > Guest.
@@ -180,7 +217,16 @@ impl FromStr for MemberRole {
 
 #[cfg(test)]
 mod tests {
-    use super::canonical_channel_name;
+    use super::{canonical_channel_name, ChannelConversationKind};
+
+    #[test]
+    fn conversation_kind_round_trips_and_rejects_unknown_values() {
+        let kind: ChannelConversationKind = "personal_agent".parse().unwrap();
+
+        assert_eq!(kind, ChannelConversationKind::PersonalAgent);
+        assert_eq!(kind.as_str(), "personal_agent");
+        assert!("team".parse::<ChannelConversationKind>().is_err());
+    }
 
     #[test]
     fn channel_names_trim_whitespace_and_drop_all_leading_hashes() {

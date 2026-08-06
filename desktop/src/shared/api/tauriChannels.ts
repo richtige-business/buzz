@@ -1,5 +1,6 @@
 import type {
   Channel,
+  ChannelConversationKind,
   ChannelDetail,
   ChannelMember,
   ChannelMessagesPageResponse,
@@ -30,6 +31,7 @@ export type RawChannel = {
   is_member?: boolean;
   ttl_seconds: number | null;
   ttl_deadline: string | null;
+  conversation_kind: ChannelConversationKind | null;
 };
 
 type RawChannelDetail = RawChannel & {
@@ -76,6 +78,7 @@ export function fromRawChannel(channel: RawChannel): Channel {
     isMember: channel.is_member ?? true,
     ttlSeconds: channel.ttl_seconds,
     ttlDeadline: channel.ttl_deadline,
+    conversationKind: channel.conversation_kind,
   };
 }
 

@@ -2139,6 +2139,33 @@ impl Db {
         .await
     }
 
+    /// Creates a new channel with an optional dashboard conversation kind.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_channel_with_conversation_kind(
+        &self,
+        community_id: CommunityId,
+        name: &str,
+        channel_type: channel::ChannelType,
+        visibility: channel::ChannelVisibility,
+        description: Option<&str>,
+        created_by: &[u8],
+        ttl_seconds: Option<i32>,
+        conversation_kind: Option<channel::ChannelConversationKind>,
+    ) -> Result<channel::ChannelRecord> {
+        channel::create_channel_with_conversation_kind(
+            &self.pool,
+            community_id,
+            name,
+            channel_type,
+            visibility,
+            description,
+            created_by,
+            ttl_seconds,
+            conversation_kind,
+        )
+        .await
+    }
+
     /// Creates a channel with a client-supplied UUID.
     ///
     /// Returns `(record, true)` if newly created, `(record, false)` if already exists.
@@ -2164,6 +2191,35 @@ impl Db {
             description,
             created_by,
             ttl_seconds,
+        )
+        .await
+    }
+
+    /// Creates a client-addressed channel with an optional dashboard conversation kind.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_channel_with_id_and_conversation_kind(
+        &self,
+        community_id: CommunityId,
+        channel_id: Uuid,
+        name: &str,
+        channel_type: channel::ChannelType,
+        visibility: channel::ChannelVisibility,
+        description: Option<&str>,
+        created_by: &[u8],
+        ttl_seconds: Option<i32>,
+        conversation_kind: Option<channel::ChannelConversationKind>,
+    ) -> Result<(channel::ChannelRecord, bool)> {
+        channel::create_channel_with_id_and_conversation_kind(
+            &self.pool,
+            community_id,
+            channel_id,
+            name,
+            channel_type,
+            visibility,
+            description,
+            created_by,
+            ttl_seconds,
+            conversation_kind,
         )
         .await
     }

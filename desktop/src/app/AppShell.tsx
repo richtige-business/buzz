@@ -7,6 +7,7 @@ import * as BuzzTheme from "@/app/BuzzThemeSurfaces";
 import { AppShellOverlays } from "@/app/AppShellOverlays";
 import { AppTopChrome } from "@/app/AppTopChrome";
 import { usePublishInboxBadgeCount } from "@/features/workspace/model/WorkspaceShellContext";
+import { isPersonalAgentConversation } from "@/features/workspace/model/personalAgentConversations";
 import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { useBackForwardControls } from "@/app/navigation/useBackForwardControls";
 import { useCommunityNavigationTransitions } from "@/app/useCommunityNavigationTransitions";
@@ -234,7 +235,11 @@ export function AppShell() {
     [channels],
   );
   const sidebarChannels = React.useMemo(
-    () => memberChannels.filter((channel) => channel.archivedAt === null),
+    () =>
+      memberChannels.filter(
+        (channel) =>
+          channel.archivedAt === null && !isPersonalAgentConversation(channel),
+      ),
     [memberChannels],
   );
   const hasRestoredCommunityDestinationRef = React.useRef(false);

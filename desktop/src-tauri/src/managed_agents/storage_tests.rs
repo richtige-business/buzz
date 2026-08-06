@@ -211,25 +211,50 @@ fn hydrate_fills_key_from_keyring_when_reachable() {
         FakeKeyStore::reachable().with_key(&agent_keyring_name("agent-pubkey"), "nsec1stored");
     let mut records = vec![record_with_key("")];
 
-    hydrate_keys_with(&store, &mut records);
+    let failures = hydrate_keys_with(&store, &mut records);
 
     assert_eq!(records[0].private_key_nsec, "nsec1stored");
+    assert!(failures.is_empty());
 }
 
 #[test]
-fn hydrate_leaves_key_empty_on_keyring_outage() {
+fn hydrate_distinguishes_absent_key_from_backend_error() {
+    let store = FakeKeyStore::reachable();
+    let mut records = vec![record_with_key("")];
+
+    let failures = hydrate_keys_with(&store, &mut records);
+
+    assert_eq!(
+        failures.get("agent-pubkey").map(String::as_str),
+        Some("no key found in OS keyring")
+    );
+}
+
+#[test]
+fn hydrate_reports_underlying_keyring_error_to_spawn_refusal() {
     // Outage edge (Wes storage.rs:158): when the keyring read ERRORS, the
     // key must be left empty — never silently treated as resolved — so the
     // spawn path refuses rather than launching the agent with no identity.
     let store = FakeKeyStore::unreachable();
     let mut records = vec![record_with_key("")];
 
-    hydrate_keys_with(&store, &mut records);
+    let failures = hydrate_keys_with(&store, &mut records);
 
     assert!(
         records[0].private_key_nsec.is_empty(),
         "an unreadable key must stay empty, not be fabricated"
     );
+    assert_eq!(
+        failures.get("agent-pubkey").map(String::as_str),
+        Some("keyring backend unreachable")
+    );
+    let refusal = super::spawn_key_refusal(
+        &records[0],
+        failures.get("agent-pubkey").map(String::as_str),
+    )
+    .expect("empty key must be refused");
+    assert!(refusal.contains("keyring backend unreachable"));
+    assert!(!refusal.contains("nsec"));
 }
 
 #[test]
@@ -239,7 +264,7 @@ fn spawn_refused_when_private_key_empty() {
     // launch an agent with no identity (Wes storage.rs:158).
     let record = record_with_key("");
     assert!(
-        super::spawn_key_refusal(&record).is_some(),
+        super::spawn_key_refusal(&record, None).is_some(),
         "an agent with no private key must be refused"
     );
 }
@@ -248,7 +273,7 @@ fn spawn_refused_when_private_key_empty() {
 fn spawn_allowed_when_private_key_present() {
     // A record carrying a key must not be blocked by the refusal guard.
     let record = record_with_key("nsec1realkey");
-    assert!(super::spawn_key_refusal(&record).is_none());
+    assert!(super::spawn_key_refusal(&record, None).is_none());
 }
 
 #[test]

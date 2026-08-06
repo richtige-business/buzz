@@ -184,6 +184,7 @@ export function HomeDashboard() {
   const firstName = /^npub1/i.test(profileName)
     ? ""
     : (profileName.split(/\s+/)[0] ?? "");
+  const [composerValue, setComposerValue] = React.useState("");
 
   // Empty by default — a widget only shows up once picked from "Add widget".
   const [activeWidgetIds, setActiveWidgetIds] = React.useState<
@@ -202,7 +203,12 @@ export function HomeDashboard() {
   // The conversation opens above this composer instead of navigating away, and
   // the composer keeps feeding it — so the dashboard stays in place and the
   // hero orb can fly into the window header.
-  const openPersonalChat = (prompt: string) => sendChatPrompt(prompt);
+  const openPersonalChat = (prompt: string) => {
+    if (agent) {
+      return sendChatPrompt(prompt, agent);
+    }
+    return false;
+  };
 
   return (
     <WorkspaceDashboardLayout
@@ -237,12 +243,14 @@ export function HomeDashboard() {
           )}
           <WorkspaceComposer
             onSubmit={openPersonalChat}
+            onValueChange={setComposerValue}
             placeholder={
               pendingChat
                 ? `Message ${agent?.name ?? "your agent"} …`
                 : "Ask anything, start a task, or brief your agents…"
             }
             tools={HOME_COMPOSER_TOOLS}
+            value={composerValue}
             wide={Boolean(pendingChat) && isChatExpanded}
           />
         </>

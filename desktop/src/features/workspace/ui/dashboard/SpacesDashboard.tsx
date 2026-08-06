@@ -55,9 +55,7 @@ const WIDGETS = [
         footer={
           <>
             <span>Oldest waiting 42 min</span>
-            <b className="ml-auto font-semibold text-foreground">
-              Review 7 →
-            </b>
+            <b className="ml-auto font-semibold text-foreground">Review 7 →</b>
           </>
         }
         headline="Seven actions await approval"
@@ -103,9 +101,7 @@ const WIDGETS = [
         footer={
           <>
             <span>98.4% success this week</span>
-            <b className="ml-auto font-semibold text-foreground">
-              View runs →
-            </b>
+            <b className="ml-auto font-semibold text-foreground">View runs →</b>
           </>
         }
         headline="All twelve workflows are healthy"
@@ -156,6 +152,7 @@ export function SpacesDashboard() {
   const { activeAgentId, pendingChat, sendChatPrompt, isChatExpanded } =
     useWorkspaceShell();
   const { agents, conductor } = useWorkspaceAgents();
+  const [composerValue, setComposerValue] = React.useState("");
 
   const tone = conductor?.tone ?? CONDUCTOR_TONE;
   const specialists = agents.filter((agent) => !agent.conductor);
@@ -180,13 +177,20 @@ export function SpacesDashboard() {
     <WorkspaceDashboardLayout
       composer={
         <WorkspaceComposer
-          onSubmit={sendChatPrompt}
+          onValueChange={setComposerValue}
+          onSubmit={(prompt) => {
+            if (conductor) {
+              return sendChatPrompt(prompt, conductor);
+            }
+            return false;
+          }}
           placeholder={
             pendingChat
               ? `Message ${conductor?.name ?? "your agents"} …`
               : "Ask across your spaces, start a council, or brief your active agents…"
           }
           tools={COMPOSER_TOOLS}
+          value={composerValue}
           wide={Boolean(pendingChat) && isChatExpanded}
         />
       }

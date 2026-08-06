@@ -561,7 +561,7 @@ mod tests {
         let mut migrations: Vec<_> = MIGRATOR.iter().collect();
         migrations.sort_by_key(|migration| migration.version);
 
-        assert_eq!(migrations.len(), 26);
+        assert_eq!(migrations.len(), 27);
         assert_eq!(migrations[0].version, 1);
         assert_eq!(&*migrations[0].description, "initial schema");
         assert!(migrations[0]
@@ -919,6 +919,14 @@ mod tests {
         assert!(heartbeat.contains("epoch"));
         assert!(heartbeat.contains("INSERT INTO replica_heartbeat (id) VALUES (1)"));
         assert!(heartbeat.contains("_operator_global_tables"));
+
+        // Personal-agent classification is additive. It is intentionally not
+        // folded into the checksum-frozen initial channels schema.
+        assert_eq!(migrations[26].version, 27);
+        let conversation_kind = migrations[26].sql.as_str();
+        assert!(conversation_kind.contains("conversation_kind"));
+        assert!(conversation_kind.contains("personal_agent"));
+        assert!(!migrations[0].sql.as_str().contains("conversation_kind"));
     }
 
     #[test]

@@ -14,7 +14,7 @@ use buzz_core::kind::{
     KIND_THREAD_SUMMARY,
 };
 use buzz_core::StoredEvent;
-use buzz_db::channel::{MemberRecord, MemberRole};
+use buzz_db::channel::{ChannelConversationKind, MemberRecord, MemberRole};
 
 use super::event::dispatch_persistent_event;
 use crate::protocol::RelayMessage;
@@ -500,6 +500,7 @@ pub async fn validate_admin_event(
                 "purpose",
                 "visibility",
                 "ttl",
+                "conversation_kind",
             ];
             let has_recognized = event
                 .tags
@@ -507,7 +508,7 @@ pub async fn validate_admin_event(
                 .any(|t| RECOGNIZED_TAGS.contains(&t.kind().to_string().as_str()));
             if !has_recognized {
                 return Err(anyhow::anyhow!(
-                    "kind:9002 must include at least one metadata tag (name, about, archived, topic, purpose, visibility, ttl)"
+                    "kind:9002 must include at least one metadata tag (name, about, archived, topic, purpose, visibility, ttl, conversation_kind)"
                 ));
             }
 
@@ -524,6 +525,19 @@ pub async fn validate_admin_event(
                         None => {
                             return Err(anyhow::anyhow!("archived tag must have a value"));
                         }
+                    }
+                }
+            }
+
+            // A non-empty value is an enum, rather than free-form metadata.
+            // Validate before persistent event insertion so malformed events
+            // never enter relay history even if later side effects fail.
+            for t in event.tags.iter() {
+                if t.kind().to_string() == "conversation_kind" {
+                    if let Some(value) = t.content().filter(|value| !value.is_empty()) {
+                        value
+                            .parse::<ChannelConversationKind>()
+                            .map_err(|_| anyhow::anyhow!("invalid conversation_kind: {value}"))?;
                     }
                 }
             }
@@ -1105,6 +1119,9 @@ pub async fn emit_group_discovery_events(
         if let Some(ref deadline) = channel.ttl_deadline {
             tags.push(Tag::parse(["ttl_deadline", &deadline.to_rfc3339()])?);
         }
+        if let Some(ref conversation_kind) = channel.conversation_kind {
+            tags.push(Tag::parse(["conversation_kind", conversation_kind])?);
+        }
         emit_addressable_discovery_event(
             tenant,
             state,
@@ -1537,6 +1554,29 @@ async fn handle_edit_metadata(
                     )
                     .await?;
                 }
+                "conversation_kind" => {
+                    let conversation_kind = if val.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            val.parse::<ChannelConversationKind>()
+                                .map_err(|_| anyhow::anyhow!("invalid conversation_kind: {val}"))?,
+                        )
+                    };
+                    state
+                        .db
+                        .update_channel(
+                            tenant.community(),
+                            channel_id,
+                            buzz_db::channel::ChannelUpdate {
+                                conversation_kind: Some(
+                                    conversation_kind.map(|kind| kind.as_str().to_string()),
+                                ),
+                                ..Default::default()
+                            },
+                        )
+                        .await?;
+                }
                 "ttl" => {
                     // Empty string clears the TTL (permanent); otherwise it is a
                     // positive integer of seconds, validated during authorization.
@@ -1771,6 +1811,14 @@ async fn handle_create_group(
     let channel_type: buzz_db::channel::ChannelType = channel_type_str
         .parse()
         .map_err(|_| anyhow::anyhow!("invalid channel_type: {channel_type_str}"))?;
+    let conversation_kind = extract_tag_value(event, "conversation_kind")
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            value
+                .parse::<ChannelConversationKind>()
+                .map_err(|_| anyhow::anyhow!("invalid conversation_kind: {value}"))
+        })
+        .transpose()?;
 
     let actor_bytes = event.pubkey.to_bytes().to_vec();
     let description = extract_tag_value(event, "about");
@@ -1795,7 +1843,7 @@ async fn handle_create_group(
                 // but fall back to creation to stay resilient.
                 let ch = state
                     .db
-                    .create_channel(
+                    .create_channel_with_conversation_kind(
                         tenant.community(),
                         &name,
                         channel_type,
@@ -1803,6 +1851,7 @@ async fn handle_create_group(
                         description.as_deref(),
                         &actor_bytes,
                         ttl_seconds,
+                        conversation_kind,
                     )
                     .await?;
                 metrics::counter!(
@@ -1817,7 +1866,7 @@ async fn handle_create_group(
     } else {
         let ch = state
             .db
-            .create_channel(
+            .create_channel_with_conversation_kind(
                 tenant.community(),
                 &name,
                 channel_type,
@@ -1825,6 +1874,7 @@ async fn handle_create_group(
                 description.as_deref(),
                 &actor_bytes,
                 ttl_seconds,
+                conversation_kind,
             )
             .await?;
         metrics::counter!(

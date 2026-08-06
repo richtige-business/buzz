@@ -21,10 +21,9 @@ import {
   WORKSPACE_DASHBOARD_NAV,
   WORKSPACE_RESOURCE_NAV,
 } from "@/features/workspace/model/workspaceNavigation";
-import {
-  COUNCIL_ENTRIES,
-  RECENT_CHATS,
-} from "@/features/workspace/model/workspaceResourceData";
+import { COUNCIL_ENTRIES } from "@/features/workspace/model/workspaceResourceData";
+import { useChannelsQuery } from "@/features/channels/hooks";
+import { recentPersonalAgentConversations } from "@/features/workspace/model/personalAgentConversations";
 
 /**
  * The scope-aware resource navigation shown at the top of the sidebar.
@@ -146,6 +145,8 @@ function WorkspaceSectionLabel({
  */
 export function WorkspaceRecentChats({ onNewChat }: { onNewChat: () => void }) {
   const navigate = useNavigate();
+  const channelsQuery = useChannelsQuery();
+  const chats = recentPersonalAgentConversations(channelsQuery.data ?? []);
 
   return (
     <SidebarGroup className="py-0" data-testid="workspace-recent-chats">
@@ -156,7 +157,7 @@ export function WorkspaceRecentChats({ onNewChat }: { onNewChat: () => void }) {
         title="Recent chats"
       />
       <SidebarMenu>
-        {RECENT_CHATS.map((chat) => (
+        {chats.map((chat) => (
           <SidebarMenuItem key={chat.id}>
             <SidebarMenuButton
               className="text-sidebar-foreground/80"
@@ -167,14 +168,14 @@ export function WorkspaceRecentChats({ onNewChat }: { onNewChat: () => void }) {
                   params: { chatId: chat.id },
                 })
               }
-              tooltip={chat.title}
+              tooltip={chat.name}
               type="button"
             >
               <span
                 aria-hidden
                 className="size-1.5 shrink-0 rounded-full bg-sidebar-foreground/40"
               />
-              <SidebarMenuLabel>{chat.title}</SidebarMenuLabel>
+              <SidebarMenuLabel>{chat.name}</SidebarMenuLabel>
             </SidebarMenuButton>
           </SidebarMenuItem>
         ))}

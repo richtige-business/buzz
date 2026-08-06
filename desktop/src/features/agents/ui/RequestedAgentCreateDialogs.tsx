@@ -8,10 +8,13 @@ import {
 import { AgentDialog } from "./AgentDialog";
 import { SecretRevealDialog } from "./SecretRevealDialog";
 import { usePersonaActions } from "./usePersonaActions";
+import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
+import { createdAgentSelectionId } from "@/features/workspace/model/workspaceAgentSelection";
 
 /** App-level create flow so contextual entry points do not navigate away. */
 export function RequestedAgentCreateDialogs() {
   const personas = usePersonaActions();
+  const workspaceShell = useOptionalWorkspaceShell();
   const [targetChannel, setTargetChannel] = React.useState<{
     id: string;
     name: string;
@@ -33,6 +36,11 @@ export function RequestedAgentCreateDialogs() {
     if (pending) openCreate(pending);
     return subscribeOpenCreateAgent(openCreate);
   }, []);
+
+  React.useEffect(() => {
+    const pubkey = createdAgentSelectionId(personas.createdAgent);
+    if (pubkey) workspaceShell?.setActiveAgentId(pubkey);
+  }, [personas.createdAgent, workspaceShell]);
 
   return (
     <>

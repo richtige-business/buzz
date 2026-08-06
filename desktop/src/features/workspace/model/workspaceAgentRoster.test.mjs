@@ -24,22 +24,37 @@ test("the roster is in starter order with the conductor first", () => {
   const roster = buildWorkspaceRoster(TEAM, "wss://relay.example");
   assert.deepEqual(
     roster.map((a) => a.id),
-    ["builtin:fizz", "builtin:bumble", "builtin:honey"],
+    ["pk-builtin:fizz", "pk-builtin:bumble", "pk-builtin:honey"],
   );
   assert.equal(roster[0].conductor, true);
   assert.equal(roster[0].tone, CONDUCTOR_TONE);
   assert.equal(roster[1].conductor, false);
 });
 
-test("an incomplete team yields an empty roster, never a partial one", () => {
+test("an incomplete team remains usable", () => {
   assert.deepEqual(
-    buildWorkspaceRoster(TEAM.slice(0, 2), "wss://relay.example"),
-    [],
+    buildWorkspaceRoster(TEAM.slice(0, 2), "wss://relay.example").map(
+      (entry) => entry.id,
+    ),
+    ["pk-builtin:fizz", "pk-builtin:bumble"],
   );
 });
 
 test("agents on another relay are excluded", () => {
   assert.deepEqual(buildWorkspaceRoster(TEAM, "wss://other.example"), []);
+});
+
+test("an incomplete Welcome Team still exposes every local managed agent by pubkey", () => {
+  const custom = agent("custom:writer", "Writer", {
+    pubkey: "pk-custom-writer",
+    createdAt: "2026-08-01T10:00:00Z",
+  });
+  const roster = buildWorkspaceRoster([TEAM[0], custom], "wss://relay.example");
+
+  assert.deepEqual(
+    roster.map((entry) => entry.id),
+    ["pk-builtin:fizz", "pk-custom-writer"],
+  );
 });
 
 test("a stopped agent is present but offline", () => {

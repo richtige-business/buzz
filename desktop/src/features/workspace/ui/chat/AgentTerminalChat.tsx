@@ -1,14 +1,31 @@
+import * as React from "react";
 import type { ReactNode } from "react";
-import { FileText, Maximize2, Minimize2, PenLine, Search } from "lucide-react";
+import {
+  FileText,
+  Maximize2,
+  Minimize2,
+  PenLine,
+  Search,
+  Users,
+} from "lucide-react";
+import { MembersSidebar } from "@/features/channels/ui/MembersSidebar";
 
 import { cn } from "@/shared/lib/cn";
 import { GalaxyOrb } from "@/features/workspace/ui/GalaxyOrb";
 import { CONDUCTOR_TONE } from "@/features/workspace/model/agentTone";
 import { useWorkspaceAgents } from "@/features/workspace/model/useWorkspaceAgents";
-import type {
-  ChatToolCall,
-  WorkspaceChat,
-} from "@/features/workspace/model/workspaceChats";
+import { usePersonalConversationPromotion } from "@/features/workspace/model/usePersonalConversationPromotion";
+import { selectVisibleLiveItems } from "@/features/workspace/model/agentConversationTimeline";
+import { useAgentTranscript } from "@/features/agents/ui/useObserverEvents";
+import { useActiveAgentTurns } from "@/features/agents/activeAgentTurnsStore";
+import type { TranscriptItem } from "@/features/agents/ui/agentSessionTypes";
+import {
+  useChannelMessagesQuery,
+  useChannelSubscription,
+} from "@/features/messages/hooks";
+import type { Channel, RelayEvent } from "@/shared/api/types";
+import { useIdentityQuery } from "@/shared/api/hooks";
+import { KIND_AGENT_TOOL_ACTIVITY } from "@/shared/constants/kinds";
 import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 import {
   HOME_COMPOSER_TOOLS as CHAT_COMPOSER_TOOLS,
@@ -40,11 +57,16 @@ import {
  */
 export function AgentTerminalChat({
   chat,
+  channel = null,
   composer,
   variant = "page",
   onClose,
+  onSend,
 }: {
-  chat: WorkspaceChat;
+  /** Temporary view state while the real channel is being created. */
+  chat?: { agentId?: string; turns?: readonly ChatTurn[] };
+  /** A real personal-agent channel. Fixture turns remain route-only fallback. */
+  channel?: Channel | null;
   /**
    * The input to mount below the window instead of this component's own. The
    * dashboard owns its composer across the whole conversation, but the composer
@@ -60,13 +82,72 @@ export function AgentTerminalChat({
    */
   variant?: "page" | "overlay";
   onClose?: () => void;
+  onSend?: (content: string) => Promise<boolean>;
 }) {
   const shell = useOptionalWorkspaceShell();
+  const identityQuery = useIdentityQuery();
   const { agents } = useWorkspaceAgents();
-  const agent = agents.find((entry) => entry.id === chat.agentId);
+  const agent = agents.find((entry) => entry.id === chat?.agentId);
   const tone = agent?.tone ?? CONDUCTOR_TONE;
   const isCanvas = shell?.conversationMode === "canvas";
   const isOverlay = variant === "overlay";
+  const [membersOpen, setMembersOpen] = React.useState(false);
+  usePersonalConversationPromotion(channel);
+  const activeTurns = useActiveAgentTurns(agent?.pubkey);
+  const isTurnRunning = React.useMemo(
+    () =>
+      Boolean(channel) &&
+      activeTurns.some((turn) => turn.channelId === channel?.id),
+    [activeTurns, channel],
+  );
+  const liveTranscript = useAgentTranscript(Boolean(channel), agent?.pubkey);
+  const liveItems = React.useMemo(
+    () =>
+      liveTranscript.filter(
+        (item) =>
+          item.channelId === channel?.id &&
+          (item.type === "tool" ||
+            (item.type === "message" && item.role === "assistant")),
+      ),
+    [channel?.id, liveTranscript],
+  );
+  useChannelSubscription(channel);
+  const messagesQuery = useChannelMessagesQuery(channel);
+  const turns = React.useMemo<readonly ChatTurn[]>(() => {
+    if (!channel) {
+      return chat?.turns ?? [];
+    }
+    const agentPubkey = agent?.pubkey.toLowerCase();
+    return (messagesQuery.data ?? [])
+      .filter((event) => isRenderableChatMessage(event))
+      .map((event) =>
+        event.pubkey.toLowerCase() === agentPubkey
+          ? {
+              role: "agent" as const,
+              blocks: [{ kind: "text" as const, text: event.content }],
+            }
+          : { role: "user" as const, text: event.content },
+      );
+  }, [agent?.pubkey, channel, chat?.turns, messagesQuery.data]);
+  const durableToolActivities = React.useMemo(
+    () =>
+      (messagesQuery.data ?? [])
+        .filter((event) => event.kind === KIND_AGENT_TOOL_ACTIVITY)
+        .map(parseDurableToolActivity)
+        .filter(
+          (activity): activity is DurableToolActivity => activity !== null,
+        ),
+    [messagesQuery.data],
+  );
+  const visibleLiveItems = React.useMemo(
+    () =>
+      selectVisibleLiveItems(
+        liveItems,
+        new Set(durableToolActivities.map((activity) => activity.toolCallId)),
+        isTurnRunning,
+      ),
+    [durableToolActivities, isTurnRunning, liveItems],
+  );
 
   return (
     <div
@@ -135,13 +216,23 @@ export function AgentTerminalChat({
                   {agent?.name ?? "Agent"}
                 </h2>
                 <div className="ml-auto">
-                  <WorkspaceWindowActions onClose={onClose} />
+                  <div className="flex items-center gap-1.5">
+                    {channel ? (
+                      <WorkspaceWindowAction
+                        icon={Users}
+                        isActive={membersOpen}
+                        label="Members"
+                        onSelect={() => setMembersOpen(true)}
+                      />
+                    ) : null}
+                    <WorkspaceWindowActions onClose={onClose} />
+                  </div>
                 </div>
               </header>
 
               {/* The history scrolls within the window, not the page. */}
               <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-7 py-7">
-                {chat.turns.map((turn, index) =>
+                {turns.map((turn, index) =>
                   turn.role === "user" ? (
                     <p
                       className="ml-auto max-w-[78%] rounded-2xl bg-muted px-4 py-3 text-xs leading-relaxed text-foreground"
@@ -182,6 +273,38 @@ export function AgentTerminalChat({
                     </div>
                   ),
                 )}
+                {channel && messagesQuery.isLoading ? (
+                  <p className="text-xs text-muted-foreground">
+                    Loading messages…
+                  </p>
+                ) : null}
+                {channel && messagesQuery.isError ? (
+                  <p className="text-xs text-destructive">
+                    Could not load this conversation.
+                  </p>
+                ) : null}
+                {visibleLiveItems.map((item) => (
+                  <LiveAgentActivity item={item} key={item.id} />
+                ))}
+                {durableToolActivities.map((activity) => (
+                  <div
+                    className="rounded-xl border border-border bg-muted/40 p-3 text-xs"
+                    data-testid="terminal-durable-tool-call"
+                    key={activity.toolCallId}
+                  >
+                    <p className="font-medium text-foreground">
+                      {activity.title}
+                    </p>
+                    <p className="mt-1 text-muted-foreground">
+                      {activity.status}
+                    </p>
+                    {activity.result ? (
+                      <p className="mt-2 whitespace-pre-wrap text-muted-foreground">
+                        {activity.result}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
               </div>
             </section>
 
@@ -204,6 +327,7 @@ export function AgentTerminalChat({
               <div className="mt-[22px] shrink-0">
                 <WorkspaceComposer
                   className="max-w-none"
+                  onSubmit={onSend}
                   placeholder={`Message ${agent?.name ?? "your agent"} …`}
                   testId="terminal-composer"
                   tools={CHAT_COMPOSER_TOOLS}
@@ -221,8 +345,108 @@ export function AgentTerminalChat({
           ) : null}
         </div>
       </div>
+      <MembersSidebar
+        channel={channel}
+        currentPubkey={identityQuery.data?.pubkey}
+        open={membersOpen}
+        onOpenChange={setMembersOpen}
+      />
     </div>
   );
+}
+
+function LiveAgentActivity({ item }: { item: TranscriptItem }) {
+  if (item.type === "tool") {
+    return (
+      <div
+        className="rounded-xl border border-border bg-muted/40 p-3 text-xs"
+        data-testid="terminal-live-tool-call"
+      >
+        <p className="font-medium text-foreground">{item.title}</p>
+        <p className="mt-1 text-muted-foreground">
+          {item.status === "executing" ? "Running…" : item.status}
+        </p>
+        {item.result ? (
+          <p className="mt-2 whitespace-pre-wrap text-muted-foreground">
+            {item.result}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (item.type === "message" && item.role === "assistant" && item.text) {
+    return (
+      <p
+        className="text-xs leading-relaxed text-foreground"
+        data-testid="terminal-token-stream"
+      >
+        {item.text}
+      </p>
+    );
+  }
+
+  return null;
+}
+
+function isRenderableChatMessage(event: RelayEvent): boolean {
+  // The channel window can contain metadata and ephemeral observer records;
+  // this focused surface shows only authored prose. Durable tool activity is
+  // merged as a dedicated block by AgentConversationTimeline in the next step.
+  return (
+    event.content.trim().length > 0 && (event.kind === 1 || event.kind === 9)
+  );
+}
+
+type DurableToolActivity = {
+  toolCallId: string;
+  title: string;
+  status: string;
+  result: string;
+};
+
+type ChatToolCall =
+  | {
+      kind: "search";
+      title: string;
+      meta: string;
+      duration: string;
+      sources: readonly string[];
+      extraSources?: number;
+    }
+  | {
+      kind: "edit";
+      title: string;
+      added: number;
+      removed: number;
+      diff: readonly { sign: "+" | "-"; code: string }[];
+    }
+  | { kind: "document"; title: string; meta: string };
+
+type ChatTurn =
+  | { role: "user"; text: string }
+  | {
+      role: "agent";
+      blocks: readonly (ChatToolCall | { kind: "text"; text: string })[];
+    };
+
+function parseDurableToolActivity(
+  event: RelayEvent,
+): DurableToolActivity | null {
+  try {
+    const value = JSON.parse(event.content) as Partial<DurableToolActivity>;
+    if (
+      typeof value.toolCallId !== "string" ||
+      typeof value.title !== "string" ||
+      typeof value.status !== "string" ||
+      typeof value.result !== "string"
+    ) {
+      return null;
+    }
+    return value as DurableToolActivity;
+  } catch {
+    return null;
+  }
 }
 
 /** Tool calls render as blocks — never as raw text. */

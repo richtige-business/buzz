@@ -550,6 +550,7 @@ pub async fn create_channel(
     visibility: String,
     description: Option<String>,
     ttl_seconds: Option<i32>,
+    conversation_kind: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ChannelInfo, String> {
     let channel_uuid = uuid::Uuid::new_v4();
@@ -570,6 +571,7 @@ pub async fn create_channel(
         ct,
         description.as_deref(),
         ttl_seconds,
+        conversation_kind.as_deref(),
     )?;
 
     // Capture the signing identity before submission so the pending-owner
@@ -637,6 +639,7 @@ pub async fn ensure_starter_channels(
             "stream",
             Some(spec.description),
             None,
+            None,
         )?;
 
         match submit_event_with_keys(builder, &state, &creator_keys, None).await {
@@ -695,6 +698,9 @@ pub struct UpdateChannelInput {
     /// Absent = leave unchanged, `null` = clear (permanent), seconds = set.
     #[serde(default, deserialize_with = "crate::util::double_option")]
     pub ttl_seconds: Option<Option<i32>>,
+    /// Absent = unchanged, null = clear, "personal_agent" = dashboard chat.
+    #[serde(default, deserialize_with = "crate::util::double_option")]
+    pub conversation_kind: Option<Option<String>>,
 }
 
 #[tauri::command]
@@ -709,6 +715,10 @@ pub async fn update_channel(
         input.description.as_deref(),
         input.visibility.as_deref(),
         input.ttl_seconds,
+        input
+            .conversation_kind
+            .as_ref()
+            .map(|value| value.as_deref()),
     )?;
     submit_event(builder, &state).await?;
 

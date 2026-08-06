@@ -1,7 +1,6 @@
 import {
   CONDUCTOR_PERSONA_ID,
   WELCOME_TEAM_STARTERS,
-  pickWelcomeTeamStarterAgentForRelay,
 } from "@/features/onboarding/welcomeGuide";
 import type { ManagedAgent } from "@/shared/api/types";
 
@@ -9,10 +8,11 @@ import { agentTone } from "./agentTone.ts";
 
 /** One agent as the workspace surfaces render it. */
 export type WorkspaceAgent = {
-  /** Persona ID — stable across relays and reinstalls, so selection survives both. */
+  /** Managed-agent identity — multiple instances of a persona never collide. */
   id: string;
   /** Managed-agent identity, for operations against the instance. */
   pubkey: string;
+  personaId: string | null;
   name: string;
   /** Galaxy-orb tint, derived from the persona ID. Never authored. */
   tone: string;
@@ -21,36 +21,46 @@ export type WorkspaceAgent = {
 };
 
 /**
- * The workspace roster: the Welcome Team, on the active relay, in starter order.
- *
- * An incomplete team returns nothing rather than a partial roster — a workspace
- * missing its conductor is the empty state, not a degraded one.
+ * The workspace roster: every managed agent on the active relay.
+ * Welcome-Team agents retain their familiar order; custom agents follow their
+ * creation timestamp so a just-created agent is immediately selectable.
  */
 export function buildWorkspaceRoster(
   agents: readonly ManagedAgent[],
   relayUrl: string | null,
 ): readonly WorkspaceAgent[] {
-  const resolved = WELCOME_TEAM_STARTERS.map((starter) => {
-    const agent = pickWelcomeTeamStarterAgentForRelay(
-      [...agents],
-      starter,
-      relayUrl,
-    );
-    if (!agent) {
-      return null;
-    }
-    const conductor = starter.personaId === CONDUCTOR_PERSONA_ID;
-    return {
-      id: starter.personaId,
-      pubkey: agent.pubkey,
-      name: agent.name || starter.name,
-      tone: agentTone(starter.personaId, conductor),
-      online: agent.status === "running",
-      conductor,
-    } satisfies WorkspaceAgent;
-  });
-
-  return resolved.every((entry) => entry !== null)
-    ? (resolved as WorkspaceAgent[])
-    : [];
+  if (!relayUrl) return [];
+  const starterOrder = new Map<string, number>(
+    WELCOME_TEAM_STARTERS.map((starter, index) => [starter.personaId, index]),
+  );
+  return agents
+    .filter((agent) => agent.relayUrl === relayUrl)
+    .map((agent) => {
+      const conductor = agent.personaId === CONDUCTOR_PERSONA_ID;
+      return {
+        id: agent.pubkey,
+        pubkey: agent.pubkey,
+        personaId: agent.personaId,
+        name: agent.name,
+        tone: agentTone(agent.personaId ?? agent.pubkey, conductor),
+        online: agent.status === "running",
+        conductor,
+      } satisfies WorkspaceAgent;
+    })
+    .sort((left, right) => {
+      if (left.conductor !== right.conductor) return left.conductor ? -1 : 1;
+      const leftStarter = left.personaId
+        ? starterOrder.get(left.personaId)
+        : undefined;
+      const rightStarter = right.personaId
+        ? starterOrder.get(right.personaId)
+        : undefined;
+      if (leftStarter !== undefined || rightStarter !== undefined) {
+        return (
+          (leftStarter ?? Number.MAX_SAFE_INTEGER) -
+          (rightStarter ?? Number.MAX_SAFE_INTEGER)
+        );
+      }
+      return left.pubkey.localeCompare(right.pubkey);
+    });
 }
