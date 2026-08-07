@@ -1,7 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Bot, Brain, Calendar, Inbox, Store } from "lucide-react";
+import { Calendar, Inbox, Store } from "lucide-react";
 
-import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
@@ -15,8 +14,6 @@ import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceS
  */
 
 type WorkspaceGlobalActionsProps = {
-  onOpenAgents: () => void;
-  onOpenBrain: () => void;
   onOpenCalendar: () => void;
   onOpenInbox: () => void;
   onOpenMarketplace: () => void;
@@ -36,13 +33,10 @@ const ACTION_BUTTON_CLASS =
  */
 export function WorkspaceSidebarGlobalActions() {
   const navigate = useNavigate();
-  const { goAgents, goBrain } = useAppNavigation();
 
   return (
     <div className="mb-1.5 flex items-center px-1.5">
       <WorkspaceGlobalActions
-        onOpenAgents={() => void goAgents()}
-        onOpenBrain={() => void goBrain()}
         onOpenCalendar={() => void navigate({ to: "/reminders" })}
         onOpenInbox={() => void navigate({ to: "/inbox" })}
         onOpenMarketplace={() => void navigate({ to: "/marketplace" })}
@@ -52,8 +46,6 @@ export function WorkspaceSidebarGlobalActions() {
 }
 
 export function WorkspaceGlobalActions({
-  onOpenAgents,
-  onOpenBrain,
   onOpenCalendar,
   onOpenInbox,
   onOpenMarketplace,
@@ -62,20 +54,6 @@ export function WorkspaceGlobalActions({
   // Order: the everyday destinations sit inboard, Marketplace — the one you
   // reach for occasionally — sits at the outer edge.
   const actions = [
-    {
-      icon: Brain,
-      label: "Brain",
-      onSelect: onOpenBrain,
-      testId: "open-brain-view",
-    },
-    {
-      // Keeps the id Buzz's suites already use for "open the agents view";
-      // the destination moved within the shell, the behaviour did not.
-      icon: Bot,
-      label: "Agents",
-      onSelect: onOpenAgents,
-      testId: "open-agents-view",
-    },
     {
       icon: Inbox,
       label: "Inbox",

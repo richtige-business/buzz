@@ -123,19 +123,21 @@ test("01 — sidebar carries the global destinations, the surface a centred agen
   await gotoApp(page, "/");
 
   // The destination icons sit at the very top of the sidebar, above search.
+  // Brain and Agents are no longer header icons — they are vault-tree rows
+  // in the sidebar below (see test 09), so only Inbox/Calendar/Marketplace
+  // remain in this header strip.
   const sidebarHeader = page.getByTestId("sidebar-pinned-header");
-  await expect(
-    sidebarHeader.getByTestId("workspace-global-actions"),
-  ).toBeVisible();
+  const globalActions = sidebarHeader.getByTestId("workspace-global-actions");
+  await expect(globalActions).toBeVisible();
   for (const testId of [
-    "open-brain-view",
     "workspace-open-marketplace",
-    "open-agents-view",
     "workspace-open-inbox",
     "workspace-open-calendar",
   ]) {
-    await expect(page.getByTestId(testId)).toBeVisible();
+    await expect(globalActions.getByTestId(testId)).toBeVisible();
   }
+  await expect(page.getByTestId("workspace-nav-brain")).toBeVisible();
+  await expect(page.getByTestId("open-agents-view")).toBeVisible();
 
   // The agent bar and the app bar are centred on the surface as one group.
   // Measured against the surface bar rather than the window chrome: the bars
@@ -638,4 +640,21 @@ test("09 — Plugins and Marketplace stay separate surfaces", async ({
 
   await page.getByRole("button", { name: "View installed" }).click();
   await expect(page).toHaveURL(/#\/plugins$/);
+});
+
+test("09 Brain and Agents are sidebar destinations, not header icons", async ({
+  page,
+}) => {
+  await installMockBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("workspace-nav-brain")).toBeVisible();
+  await expect(page.getByTestId("open-brain-view")).toHaveCount(0);
+  // Agents keeps its id but now lives in the sidebar, inside the vault tree.
+  await expect(
+    page
+      .getByTestId("workspace-global-actions")
+      .getByTestId("open-agents-view"),
+  ).toHaveCount(0);
+  await page.getByTestId("workspace-scope-spaces").click();
+  await expect(page.getByTestId("workspace-nav-brain")).toBeVisible();
 });
