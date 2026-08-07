@@ -658,3 +658,11 @@ test("09 Brain and Agents are sidebar destinations, not header icons", async ({
   await page.getByTestId("workspace-scope-spaces").click();
   await expect(page.getByTestId("workspace-nav-brain")).toBeVisible();
 });
+
+test("10 the Space selector appears only in Spaces", async ({ page }) => {
+  await installMockBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("workspace-space-selector")).toHaveCount(0);
+  await page.getByTestId("workspace-scope-spaces").click();
+  await expect(page.getByTestId("workspace-space-selector")).toBeVisible();
+});

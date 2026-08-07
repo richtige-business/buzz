@@ -10,6 +10,7 @@ import {
   WorkspaceRecentChats,
   WorkspaceSidebarNav,
 } from "@/features/workspace/ui/WorkspaceSidebarNav";
+import { WorkspaceSpaceSelector } from "@/features/workspace/ui/WorkspaceSpaceSelector";
 
 const AREAS: readonly { id: WorkspaceArea; label: string }[] = [
   { id: "home", label: "Home" },
@@ -30,31 +31,34 @@ export function WorkspaceScopeSwitch() {
   }
 
   return (
-    <div
-      className="mb-2 grid h-[30px] grid-cols-2 gap-0.5 rounded-lg bg-sidebar-foreground/8 p-[3px]"
-      data-testid="workspace-scope-switch"
-    >
-      {AREAS.map((area) => {
-        const isActive = shell.area === area.id;
-        return (
-          <button
-            aria-pressed={isActive}
-            className={cn(
-              "rounded-md text-xs font-semibold transition-colors",
-              isActive
-                ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
-                : "text-sidebar-foreground/70 hover:text-sidebar-foreground",
-            )}
-            data-testid={`workspace-scope-${area.id}`}
-            key={area.id}
-            onClick={() => shell.setArea(area.id)}
-            type="button"
-          >
-            {area.label}
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <div
+        className="mb-2 grid h-[30px] grid-cols-2 gap-0.5 rounded-lg bg-sidebar-foreground/8 p-[3px]"
+        data-testid="workspace-scope-switch"
+      >
+        {AREAS.map((area) => {
+          const isActive = shell.area === area.id;
+          return (
+            <button
+              aria-pressed={isActive}
+              className={cn(
+                "rounded-md text-xs font-semibold transition-colors",
+                isActive
+                  ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+                  : "text-sidebar-foreground/70 hover:text-sidebar-foreground",
+              )}
+              data-testid={`workspace-scope-${area.id}`}
+              key={area.id}
+              onClick={() => shell.setArea(area.id)}
+              type="button"
+            >
+              {area.label}
+            </button>
+          );
+        })}
+      </div>
+      <WorkspaceSpaceSelector />
+    </>
   );
 }
 
