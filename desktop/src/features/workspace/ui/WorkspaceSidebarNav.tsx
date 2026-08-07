@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { MoreHorizontal, Plus } from "lucide-react";
 
 import { useFeatureSnapshot } from "@/shared/features";
@@ -17,13 +17,10 @@ import {
   SidebarMenuItem,
 } from "@/shared/ui/sidebar";
 import { SidebarMenuLabel } from "@/shared/ui/sidebar-menu-label";
-import {
-  WORKSPACE_DASHBOARD_NAV,
-  WORKSPACE_RESOURCE_NAV,
-} from "@/features/workspace/model/workspaceNavigation";
 import { COUNCIL_ENTRIES } from "@/features/workspace/model/workspaceResourceData";
 import { useChannelsQuery } from "@/features/channels/hooks";
 import { recentPersonalAgentConversations } from "@/features/workspace/model/personalAgentConversations";
+import { WorkspaceVaultTree } from "./WorkspaceVaultTree";
 
 /**
  * The scope-aware resource navigation shown at the top of the sidebar.
@@ -32,15 +29,8 @@ import { recentPersonalAgentConversations } from "@/features/workspace/model/per
  * only the Dashboard target differs by scope.
  */
 export function WorkspaceSidebarNav() {
-  const location = useLocation();
   const navigate = useNavigate();
   const features = useFeatureSnapshot();
-
-  // Destinations behind a Buzz preview flag disappear while it is off, rather
-  // than linking to a page that only reports the feature is disabled.
-  const items = [WORKSPACE_DASHBOARD_NAV, ...WORKSPACE_RESOURCE_NAV].filter(
-    (item) => !item.feature || features[item.feature],
-  );
 
   return (
     // Wrapped in Buzz's own `SidebarGroup` rather than sitting bare in the
@@ -50,20 +40,7 @@ export function WorkspaceSidebarNav() {
     // read as a different, larger list pinned to the sidebar edge.
     <SidebarGroup className="py-1">
       <SidebarMenu data-testid="sidebar-primary-menu">
-        {items.map((item) => (
-          <SidebarMenuItem key={item.to}>
-            <SidebarMenuButton
-              data-testid={item.testId}
-              isActive={location.pathname === item.to}
-              onClick={() => void navigate({ to: item.to })}
-              tooltip={item.label}
-              type="button"
-            >
-              <item.icon className="size-4" />
-              <SidebarMenuLabel>{item.label}</SidebarMenuLabel>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        ))}
+        <WorkspaceVaultTree />
         <SidebarMenuItem>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
