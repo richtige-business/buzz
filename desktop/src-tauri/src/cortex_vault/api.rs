@@ -9,8 +9,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use super::queries::{
-    backlinks as query_backlinks, doc_meta as query_doc_meta, doc_rel_path, resolve_one_link,
-    tree_children, Backlink, DocMeta, TreeEntry,
+    backlinks as query_backlinks, doc_meta as query_doc_meta, doc_rel_path,
+    graph_nodes as query_graph_nodes, resolve_one_link, tree_children, Backlink, DocMeta,
+    GraphNode, TreeEntry,
 };
 use super::scanner::{default_ignores, scan_paths, scan_vault};
 use super::schema::open_index;
@@ -236,6 +237,17 @@ pub async fn cortex_resolve_link(
 ) -> Result<Option<i64>, String> {
     locked(&state, |vault| {
         resolve_one_link(&vault.conn, from_doc, &target).map_err(String::from)
+    })
+}
+
+/// Every document's identity, tags and resolved outbound links — the input
+/// the Brain graph projects itself from, straight out of the index. Never
+/// document bodies: that would make this command as expensive as the full
+/// vault re-read it replaces.
+#[tauri::command]
+pub async fn cortex_graph_nodes(state: State<'_, VaultHandle>) -> Result<Vec<GraphNode>, String> {
+    locked(&state, |vault| {
+        query_graph_nodes(&vault.conn).map_err(String::from)
     })
 }
 

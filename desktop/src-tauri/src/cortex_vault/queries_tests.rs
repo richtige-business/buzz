@@ -222,6 +222,41 @@ fn resolve_one_link_answers_from_the_stored_resolution() {
 }
 
 #[test]
+fn graph_nodes_carries_tags_and_resolved_links() {
+    let (_v, conn) = open();
+    let target = put(&conn, "brains/a/target.md", "# Target\n#alpha\n");
+    let from = put(
+        &conn,
+        "brains/a/source.md",
+        "#beta\n[[target]] and [[ghost]]\n",
+    );
+    resolve_links(&conn).expect("resolve");
+
+    let nodes = graph_nodes(&conn).expect("graph nodes");
+    assert_eq!(nodes.len(), 2);
+
+    let target_node = nodes.iter().find(|n| n.id == target).expect("target node");
+    assert_eq!(target_node.rel_path, "brains/a/target.md");
+    assert_eq!(target_node.title, "Target");
+    assert_eq!(target_node.tags, vec!["alpha"]);
+    assert!(
+        target_node.links.is_empty(),
+        "target has no outbound links"
+    );
+
+    let source_node = nodes.iter().find(|n| n.id == from).expect("source node");
+    assert_eq!(source_node.tags, vec!["beta"]);
+    assert_eq!(
+        source_node.links.len(),
+        1,
+        "the unresolved [[ghost]] link must not appear"
+    );
+    assert_eq!(source_node.links[0].to_doc, target);
+    assert_eq!(source_node.links[0].to_rel_path, "brains/a/target.md");
+    assert_eq!(source_node.links[0].to_title, "Target");
+}
+
+#[test]
 fn doc_rel_path_is_the_only_way_a_path_leaves_the_index() {
     let (_v, conn) = open();
     let id = put(&conn, "brains/a/note.md", "# Note\n");

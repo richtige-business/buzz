@@ -750,6 +750,7 @@ pub fn run() {
             crate::cortex_vault::api::cortex_doc_content,
             crate::cortex_vault::api::cortex_backlinks,
             crate::cortex_vault::api::cortex_resolve_link,
+            crate::cortex_vault::api::cortex_graph_nodes,
             crate::cortex_vault::api::cortex_close_vault,
             get_feed,
             search_messages,

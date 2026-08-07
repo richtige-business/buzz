@@ -287,3 +287,77 @@ pub fn doc_rel_path(conn: &Connection, doc_id: DocId) -> Result<String, VaultErr
     .optional()?
     .ok_or_else(|| VaultError::NotFound(format!("document {doc_id}")))
 }
+
+/// A resolved outbound wikilink — the target's identity, so the caller can
+/// draw an edge without a second lookup.
+#[derive(Debug, Clone, Serialize)]
+pub struct GraphLink {
+    pub to_doc: DocId,
+    pub to_rel_path: String,
+    pub to_title: String,
+}
+
+/// One document's identity, tags and resolved outbound links — the graph's
+/// entire input. Never a body: the graph draws from what the index already
+/// knows, not from re-reading the file.
+#[derive(Debug, Clone, Serialize)]
+pub struct GraphNode {
+    pub id: DocId,
+    pub rel_path: String,
+    pub title: String,
+    pub tags: Vec<String>,
+    pub links: Vec<GraphLink>,
+}
+
+/// Every document in the vault, carrying its tags and its resolved outbound
+/// links (`link.to_doc IS NOT NULL`). Unresolved links have no target node to
+/// draw an edge to, so they are left out.
+pub fn graph_nodes(conn: &Connection) -> Result<Vec<GraphNode>, VaultError> {
+    let mut docs_stmt = conn.prepare("SELECT id, rel_path, title FROM doc ORDER BY id")?;
+    let mut nodes: Vec<GraphNode> = docs_stmt
+        .query_map([], |r| {
+            Ok(GraphNode {
+                id: r.get(0)?,
+                rel_path: r.get(1)?,
+                title: r.get(2)?,
+                tags: Vec::new(),
+                links: Vec::new(),
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    drop(docs_stmt);
+
+    let mut tags_stmt = conn.prepare("SELECT doc_id, tag FROM tag ORDER BY doc_id, tag")?;
+    let tag_rows: Vec<(DocId, String)> = tags_stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    drop(tags_stmt);
+
+    let mut links_stmt = conn.prepare(
+        "SELECT l.from_doc, l.to_doc, d.rel_path, d.title
+         FROM link l JOIN doc d ON d.id = l.to_doc
+         WHERE l.to_doc IS NOT NULL
+         ORDER BY l.from_doc, l.line",
+    )?;
+    let link_rows: Vec<(DocId, DocId, String, String)> = links_stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<_, _>>()?;
+    drop(links_stmt);
+
+    for (doc_id, tag) in tag_rows {
+        if let Some(node) = nodes.iter_mut().find(|n| n.id == doc_id) {
+            node.tags.push(tag);
+        }
+    }
+    for (from_doc, to_doc, to_rel_path, to_title) in link_rows {
+        if let Some(node) = nodes.iter_mut().find(|n| n.id == from_doc) {
+            node.links.push(GraphLink {
+                to_doc,
+                to_rel_path,
+                to_title,
+            });
+        }
+    }
+
+    Ok(nodes)
+}
