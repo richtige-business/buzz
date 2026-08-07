@@ -1,5 +1,7 @@
 import {
+  Brain,
   Blocks,
+  Bot,
   FolderKanban,
   LayoutDashboard,
   Library,
@@ -59,7 +61,7 @@ export const WORKSPACE_RESOURCE_NAV: readonly WorkspaceNavItem[] = [
     feature: "workflows",
   },
   {
-    label: "Plugins",
+    label: "Capabilities",
     icon: Blocks,
     to: "/plugins",
     testId: "workspace-nav-plugins",
@@ -71,4 +73,29 @@ export const WORKSPACE_DASHBOARD_NAV: WorkspaceNavItem = {
   icon: LayoutDashboard,
   to: "/",
   testId: "workspace-nav-dashboard",
+};
+
+/**
+ * The Brain is a resource, not a scope: Home shows the personal Cortex, Spaces
+ * shows the selected Space's brain. Pinned first because durable knowledge is
+ * the workspace's subject, not one destination among five.
+ */
+export const WORKSPACE_BRAIN_NAV: WorkspaceNavItem = {
+  label: "Brain",
+  icon: Brain,
+  to: "/brain",
+  testId: "workspace-nav-brain",
+};
+
+/**
+ * Agents moved out of the header icon row: it is backed by a real folder
+ * (`cortex/agents/`), which is what earns a place in the vault navigation.
+ * Keeps the id Buzz's suites already use — the destination moved, not the
+ * behaviour.
+ */
+export const WORKSPACE_AGENTS_NAV: WorkspaceNavItem = {
+  label: "Agents",
+  icon: Bot,
+  to: "/agents",
+  testId: "open-agents-view",
 };
