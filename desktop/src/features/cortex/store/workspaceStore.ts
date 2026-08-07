@@ -2,12 +2,17 @@ import type { DocId } from "../ipc/types";
 
 export type PaneId = string;
 
+/** How a pane's contents are currently rendered. */
+export type PaneView = "document" | "graph2d" | "graph3d";
+
 export type Pane = {
   id: PaneId;
   tabs: DocId[];
   activeTab: DocId | null;
   /** How this pane was split off from its predecessor. */
   orientation: "root" | "vertical" | "horizontal";
+  /** Which view mode this pane is currently showing. */
+  view: PaneView;
 };
 
 export type WorkspaceState = {
@@ -27,6 +32,7 @@ export function createWorkspaceState(): WorkspaceState {
         tabs: [],
         activeTab: null,
         orientation: "root",
+        view: "document",
       },
     },
     paneOrder: [ROOT_PANE],
@@ -74,13 +80,30 @@ export function splitPane(
   orientation: "vertical" | "horizontal",
 ): WorkspaceState {
   const id: PaneId = `pane-${state.paneOrder.length}`;
-  const pane: Pane = { id, tabs: [], activeTab: null, orientation };
+  const pane: Pane = {
+    id,
+    tabs: [],
+    activeTab: null,
+    orientation,
+    view: "document",
+  };
   return {
     ...state,
     panes: { ...state.panes, [id]: pane },
     paneOrder: [...state.paneOrder, id],
     focusedPaneId: id,
   };
+}
+
+/** Switch a pane's view mode. Unknown pane ids leave the workspace untouched. */
+export function setPaneView(
+  state: WorkspaceState,
+  paneId: PaneId,
+  view: PaneView,
+): WorkspaceState {
+  const pane = state.panes[paneId];
+  if (!pane) return state;
+  return withPane(state, { ...pane, view });
 }
 
 export function toggleContextPanel(state: WorkspaceState): WorkspaceState {
