@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Brain, FileText, Folder } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useFeatureSnapshot } from "@/shared/features";
 import { VirtualizedList } from "@/shared/ui/VirtualizedList";
@@ -10,12 +10,8 @@ import {
   type VaultNavItem,
   vaultNavItems,
 } from "@/features/workspace/model/workspaceVaultNav";
-import {
-  initialVaultTree,
-  selectNode,
-  toggleNode,
-  type VaultTreeState,
-} from "@/features/workspace/model/vaultTreeState";
+import type { VaultTreeState } from "@/features/workspace/model/vaultTreeState";
+import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
 
 import { WorkspaceVaultRow } from "./WorkspaceVaultRow";
 
@@ -163,10 +159,17 @@ export function flattenVaultTree(
  * The vault-backed sidebar tree: one row per `VaultNavItem`, each optionally
  * expandable into the real Cortex folder behind it.
  *
- * Ownership split deliberately mirrors the two hit targets on
- * `WorkspaceVaultRow`: expansion state (`VaultTreeState`) and the lazy fetch
- * cache are both local to this component, not lifted into a shared store —
- * nothing outside the sidebar needs to know which folders are open.
+ * `VaultTreeState` (expansion + selection) lives in `WorkspaceShellContext`,
+ * not here — this component is a consumer of it, not its owner. It has to
+ * be: `CortexScreen`'s pane is this tree's sibling under the same provider,
+ * and opening a document from the sidebar (or revealing one from the Brain
+ * graph, the other direction) only works if something outside this
+ * component's own lifecycle can see and change that state. The lazy fetch
+ * cache (`NodeCache`) stays local, though — it is derived purely from what
+ * is expanded plus a set of IPC responses, nothing outside the sidebar reads
+ * it directly, and `WorkspaceShellContext`'s own doc comment is explicit
+ * that it holds only state the router (or, by the same logic, this fetch
+ * cache) cannot express on its own.
  *
  * Rendering is windowed the same way the old Explorer windowed its column
  * (`Explorer.tsx` + `treeStore.ts::visibleRows`): the full nav-plus-expanded
@@ -183,12 +186,8 @@ export function WorkspaceVaultTree() {
   const features = useFeatureSnapshot();
   const items = useMemo(() => vaultNavItems(features), [features]);
 
-  const [tree, setTreeState] = useState<VaultTreeState>(initialVaultTree);
-  const setTree = useCallback(
-    (updater: (state: VaultTreeState) => VaultTreeState) =>
-      setTreeState((state) => updater(state)),
-    [],
-  );
+  const shell = useWorkspaceShell();
+  const tree = shell.vaultTree;
 
   const [cache, setCache] = useState<NodeCache>(new Map());
   // Keyed the same as `cache` — lets concurrent callers for the same node
@@ -288,6 +287,31 @@ export function WorkspaceVaultTree() {
     [items, tree, cache, location.pathname],
   );
 
+  /**
+   * The fetch half of `revealVaultNode` (graph -> sidebar). `toggleVaultNode`
+   * below pairs an expansion with its fetch inline, in the click handler
+   * itself, because that is what the perf budgets measure. A reveal expands
+   * a whole ancestor chain at once from outside this component, with no
+   * click to hang a fetch off of — so this effect is the other half of the
+   * same contract: for every expanded path this component doesn't have
+   * cached yet, load it. It costs nothing on the toggle path (`cache.has`
+   * short-circuits immediately once the inline fetch above has landed).
+   */
+  useEffect(() => {
+    for (const path of tree.expanded) {
+      if (cache.has(path)) continue;
+      const navItem = items.find((item) => item.vaultPath === path);
+      if (navItem) {
+        ensureTopLevelLoaded(path);
+        continue;
+      }
+      const folderId = Number(path.slice(path.lastIndexOf("/") + 1));
+      if (Number.isFinite(folderId)) {
+        ensureLoaded(path, folderId);
+      }
+    }
+  }, [tree.expanded, cache, items, ensureLoaded, ensureTopLevelLoaded]);
+
   // Both handlers take the row rather than closing over one — stable
   // identities across renders, which matters here: VirtualizedList
   // re-renders internally on every scroll tick, and a fresh closure per row
@@ -297,25 +321,41 @@ export function WorkspaceVaultTree() {
     (row: VaultTreeRow) => {
       if (row.navItem) {
         const vaultPath = row.navItem.vaultPath as string;
-        setTree((state) => toggleNode(state, vaultPath));
+        shell.toggleVaultNode(vaultPath);
         ensureTopLevelLoaded(vaultPath);
       } else if (row.entry) {
-        setTree((state) => toggleNode(state, row.path));
+        shell.toggleVaultNode(row.path);
         ensureLoaded(row.path, row.entry.id);
       }
     },
-    [ensureLoaded, ensureTopLevelLoaded, setTree],
+    [ensureLoaded, ensureTopLevelLoaded, shell],
   );
 
   const handleSelect = useCallback(
     (row: VaultTreeRow) => {
       if (row.navItem) {
         void navigate({ to: row.navItem.to });
-      } else {
-        setTree((state) => selectNode(state, row.path));
+        return;
       }
+      if (row.entry && row.entry.kind === "document") {
+        // The id problem, at its one real call site: `row.entry.id` is
+        // already the document's actual `DocId` — `cortex_tree` returns it
+        // straight out of the `doc` table's own id column (see
+        // `TreeEntry`/`cortex_vault::queries::tree_children`), and
+        // `kind === "document"` is what tells us it lives in that id space
+        // rather than `folder`'s. `row.path`, by contrast, is only ever this
+        // sidebar's own expand/select addressing — nobody parses it to
+        // recover an id. The two spaces meet here, as two separate
+        // arguments to `openVaultDocument`, and go their separate ways
+        // immediately after (`path` into `vaultTree.selected`, `docId` into
+        // `pendingDocOpen`).
+        shell.openVaultDocument(row.path, row.entry.id);
+        void navigate({ to: "/brain" });
+        return;
+      }
+      shell.selectVaultNode(row.path);
     },
-    [navigate, setTree],
+    [navigate, shell],
   );
 
   const renderRow = useCallback(

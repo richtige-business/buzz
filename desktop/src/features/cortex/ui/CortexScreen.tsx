@@ -1,7 +1,13 @@
 import { Brain, PanelRight } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { useWorkspaceShell } from "@/features/workspace/model/WorkspaceShellContext";
+import { vaultNavItems } from "@/features/workspace/model/workspaceVaultNav";
+import { useFeatureSnapshot } from "@/shared/features";
 import { Button } from "@/shared/ui/button";
+import type { DocId } from "../ipc/types";
+import { vaultClient } from "../ipc/vaultClient";
+import { resolveGraphNodeVaultPath } from "../lib/resolveGraphNodeVaultPath";
 import { visibleRows } from "../store/treeStore";
 import { useVaultSession } from "../store/useVaultSession";
 import { CommandPalette, type CortexCommand } from "./CommandPalette";
@@ -33,9 +39,48 @@ function EmptyState({ title, detail }: { title: string; detail?: string }) {
  */
 export function CortexScreen() {
   const session = useVaultSession();
+  const shell = useWorkspaceShell();
+  const features = useFeatureSnapshot();
+  const navItems = useMemo(() => vaultNavItems(features), [features]);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { tree, workspace, docs } = session.state;
+
+  /**
+   * Sidebar clicks reach this screen — which may not even be mounted yet,
+   * the `/brain` route being lazy — through `WorkspaceShellContext`'s
+   * `pendingDocOpen`: the one queue a click on a document row can hand off
+   * to whichever screen mounts next. See that context's doc comment for why
+   * this handoff lives there and not in `useVaultSession` itself.
+   */
+  useEffect(() => {
+    if (shell.pendingDocOpen == null) return;
+    session.open(shell.pendingDocOpen);
+    shell.clearPendingDocOpen();
+  }, [shell.pendingDocOpen, session.open, shell.clearPendingDocOpen]);
+
+  /**
+   * Graph -> sidebar. `PaneArea`'s graph view is the only pane view that has
+   * a clicked node's vault-relative path on hand (see `PaneArea.tsx`'s
+   * `onRevealDocument`), so it hands the path up here rather than resolving
+   * it itself — that keeps the id-to-path bridge
+   * (`resolveGraphNodeVaultPath`) out of the rendering component. Best
+   * effort: a `null` result (a folder title drifted from its on-disk name)
+   * just means the document opens without being revealed.
+   */
+  const handleRevealDocument = useCallback(
+    (relPath: string, docId: DocId) => {
+      void resolveGraphNodeVaultPath(
+        vaultClient,
+        navItems,
+        relPath,
+        docId,
+      ).then((path) => {
+        if (path) shell.revealVaultNode(path);
+      });
+    },
+    [navItems, shell],
+  );
 
   const rows = useMemo(() => visibleRows(tree), [tree]);
   const documents = useMemo(
@@ -141,6 +186,7 @@ export function CortexScreen() {
           docs={docs}
           titles={titles}
           onOpen={session.open}
+          onRevealDocument={handleRevealDocument}
           onFocusTab={session.focusTab}
           onCloseTab={session.closeTab}
           onViewChange={session.setView}

@@ -92,19 +92,15 @@ test("expanding a 600-document brain keeps the DOM small", async ({
   expect(await page.locator(ROW).count()).toBeLessThan(MAX_DOM_ROWS);
 });
 
-// Budget #3, "document clicked -> content painted", cannot be retargeted at
-// the sidebar tree as-is: clicking a document row's label only updates this
-// component's own local `selected` state (see `handleSelect` in
-// `WorkspaceVaultTree.tsx`) — there is no route or shared store connecting
-// the sidebar tree to `CortexScreen`'s pane (`useVaultSession`), which is
-// what used to render `<article header h1>`. This is not new: task D3's own
-// report flagged the same gap ("Graph-node clicks currently only open the
-// document in the pane; the sidebar reveal half of step 4 is not
-// implemented... wiring it would mean lifting that state out of
-// `WorkspaceVaultTree.tsx`"). Wiring a sidebar-to-pane open channel is a
-// real feature, out of scope for restoring the tree's windowing — flagging
-// here rather than inventing it or silently dropping the budget.
-test.fixme(
+// Budget #3, "document clicked -> content painted". Clicking a document
+// row's label used to only update the sidebar's own local `selected` state
+// (see `handleSelect` in `WorkspaceVaultTree.tsx`) — there was no route or
+// shared store connecting the sidebar tree to `CortexScreen`'s pane
+// (`useVaultSession`), which is what renders `<article header h1>`. That
+// channel is `WorkspaceShellContext`'s `pendingDocOpen`: the sidebar queues
+// the clicked `DocId` and navigates to `/brain`; `CortexScreen` consumes the
+// queue once mounted. See `WorkspaceShellContext.tsx`'s doc comment.
+test(
   "opening a document is within budget and shows its brain, not its path",
   async ({ page }) => {
     await page.goto("/");

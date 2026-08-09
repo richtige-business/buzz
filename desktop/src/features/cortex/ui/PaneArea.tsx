@@ -27,16 +27,29 @@ export type PaneAreaProps = {
   docs: DocCache;
   titles: ReadonlyMap<number, string>;
   onOpen: (docId: number) => void;
+  /**
+   * A node in the graph view resolved to a real document — pass its
+   * vault-relative path up alongside the `DocId` so the caller can reveal it
+   * in the sidebar tree. Optional: the graph is the only pane view that has
+   * a `relPath` to offer (see `resolveGraphNodeVaultPath.ts`'s doc comment
+   * for why nothing else in the pane collects one for free).
+   */
+  onRevealDocument?: (relPath: string, docId: number) => void;
   onFocusTab: (docId: number) => void;
   onCloseTab: (docId: number) => void;
   onViewChange: (paneId: PaneId, view: PaneView) => void;
 };
 
-/** The pane's laid-out facet graph, plus a lookup back to each node's `DocId`. */
+/**
+ * The pane's laid-out facet graph, plus a lookup back to each node's
+ * `DocId` and vault-relative path (the latter only for reveal — see
+ * `onRevealDocument` above).
+ */
 type PaneGraphData = {
   graph: Graph;
   layout: LayoutResult;
   docByNodeId: ReadonlyMap<string, number>;
+  relPathByDocId: ReadonlyMap<number, string>;
 };
 
 /** Node ids are the vault-relative path with the `.md` suffix stripped — see
@@ -54,9 +67,11 @@ function nodeIdFromRelPath(relPath: string): string {
 function PaneGraph({
   view,
   onOpen,
+  onReveal,
 }: {
   view: "graph2d" | "graph3d";
   onOpen: (docId: number) => void;
+  onReveal?: (relPath: string, docId: number) => void;
 }) {
   const [data, setData] = useState<PaneGraphData | "loading" | "error">(
     "loading",
@@ -77,6 +92,7 @@ function PaneGraph({
           docByNodeId: new Map(
             rows.map((row) => [nodeIdFromRelPath(row.relPath), row.docId]),
           ),
+          relPathByDocId: new Map(rows.map((row) => [row.docId, row.relPath])),
         });
       })
       .catch(() => {
@@ -102,7 +118,10 @@ function PaneGraph({
 
   const onNodeSelect = (nodeId: string) => {
     const docId = data.docByNodeId.get(nodeId);
-    if (docId !== undefined) onOpen(docId);
+    if (docId === undefined) return;
+    onOpen(docId);
+    const relPath = data.relPathByDocId.get(docId);
+    if (relPath) onReveal?.(relPath, docId);
   };
 
   return view === "graph2d" ? (
@@ -170,6 +189,7 @@ export function PaneArea({
   docs,
   titles,
   onOpen,
+  onRevealDocument,
   onFocusTab,
   onCloseTab,
   onViewChange,
@@ -208,7 +228,11 @@ export function PaneArea({
           </div>
           <div className="min-h-0 flex-1">
             {pane.view === "graph2d" || pane.view === "graph3d" ? (
-              <PaneGraph view={pane.view} onOpen={onOpen} />
+              <PaneGraph
+                view={pane.view}
+                onOpen={onOpen}
+                onReveal={onRevealDocument}
+              />
             ) : pane.activeTab === null ? (
               <p className="p-6 text-muted-foreground text-sm">
                 No document open.

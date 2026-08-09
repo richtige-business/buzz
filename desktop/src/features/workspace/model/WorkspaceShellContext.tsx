@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { attachManagedAgentToChannel } from "@/features/agents/channelAgents";
 import { channelsQueryKey } from "@/features/channels/hooks";
+import type { DocId } from "@/features/cortex/ipc/types";
 import {
   createChannel,
   listManagedAgents,
@@ -20,6 +21,13 @@ import {
   type PersonalChatSetupAction,
   type PersonalChatSetupState,
 } from "./personalChatSetupMachine";
+import {
+  initialVaultTree,
+  revealNode,
+  selectNode,
+  toggleNode,
+  type VaultTreeState,
+} from "./vaultTreeState";
 import type { WorkspaceAgent } from "./workspaceAgentRoster";
 
 /**
@@ -29,6 +37,14 @@ import type { WorkspaceAgent } from "./workspaceAgentRoster";
  * keep working. This holds only the state the router cannot express — which
  * scope the sidebar is in, which agent the agent bar has selected, and which
  * connected app is open beside the active conversation.
+ *
+ * The vault tree state (`vaultTree`) and `pendingDocOpen` belong here for the
+ * same reason: `WorkspaceVaultTree` (the sidebar) and `CortexScreen` (the
+ * pane, mounted lazily only on `/brain`) are siblings under this provider
+ * with no other channel between them, and which document the pane should
+ * open next is not something a route param expresses — it is a one-shot
+ * handoff from whichever sidebar row was clicked to whichever screen is
+ * mounted when it arrives.
  */
 
 export type WorkspaceArea = "home" | "spaces";
@@ -74,6 +90,24 @@ type WorkspaceShellValue = {
    */
   isChatExpanded: boolean;
   toggleChatExpanded: () => void;
+  /** Expansion + selection state for the sidebar's vault tree. */
+  vaultTree: VaultTreeState;
+  /** Flips one folder row's arrow. Never touches `selected`. */
+  toggleVaultNode: (path: string) => void;
+  /** A folder row's label: selects it, does not expand it. */
+  selectVaultNode: (path: string) => void;
+  /**
+   * A document row's label: selects it and queues `docId` for whichever
+   * screen owns the pane (`pendingDocOpen`). `path` and `docId` are two
+   * separate identifier spaces that happen to meet at this one call — see
+   * the comment on `openVaultDocument`'s implementation below.
+   */
+  openVaultDocument: (path: string, docId: DocId) => void;
+  /** Graph -> sidebar: expands every ancestor of `path` and selects it. */
+  revealVaultNode: (path: string) => void;
+  /** Set by `openVaultDocument`, consumed once by the mounted pane. */
+  pendingDocOpen: DocId | null;
+  clearPendingDocOpen: () => void;
 };
 
 export type PendingChat = {
@@ -117,6 +151,44 @@ export function WorkspaceShellProvider({
   const chatSetupRef = React.useRef(chatSetup);
   const pendingChatRef = React.useRef<PendingChat | null>(null);
   const [isChatExpanded, setIsChatExpanded] = React.useState(false);
+  const [vaultTree, setVaultTree] =
+    React.useState<VaultTreeState>(initialVaultTree);
+  const [pendingDocOpen, setPendingDocOpen] = React.useState<DocId | null>(
+    null,
+  );
+
+  const toggleVaultNode = React.useCallback((path: string) => {
+    setVaultTree((state) => toggleNode(state, path));
+  }, []);
+
+  const selectVaultNode = React.useCallback((path: string) => {
+    setVaultTree((state) => selectNode(state, path));
+  }, []);
+
+  /**
+   * The id problem, resolved: the sidebar keys rows by `path` (its own
+   * expand/select addressing, synthesized from folder ids — see
+   * `WorkspaceVaultTree.tsx`'s `flattenVaultTree`), while the pane opens
+   * documents by numeric `DocId`. Nothing here ever recovers a `DocId` by
+   * parsing `path` — the caller (`WorkspaceVaultTree`'s row click handler)
+   * already holds both, straight off the `TreeEntry` behind the row, and
+   * hands them to this one function as two separate arguments. `path` only
+   * ever drives `vaultTree`; `docId` only ever drives `pendingDocOpen`. That
+   * keeps the two identifier spaces adjacent without either one leaking into
+   * the other's representation.
+   */
+  const openVaultDocument = React.useCallback((path: string, docId: DocId) => {
+    setVaultTree((state) => selectNode(state, path));
+    setPendingDocOpen(docId);
+  }, []);
+
+  const revealVaultNode = React.useCallback((path: string) => {
+    setVaultTree((state) => revealNode(state, path));
+  }, []);
+
+  const clearPendingDocOpen = React.useCallback(() => {
+    setPendingDocOpen(null);
+  }, []);
 
   const setActivePersonalChat = React.useCallback(
     (next: PendingChat | null) => {
@@ -296,6 +368,13 @@ export function WorkspaceShellProvider({
       endChat,
       isChatExpanded,
       toggleChatExpanded,
+      vaultTree,
+      toggleVaultNode,
+      selectVaultNode,
+      openVaultDocument,
+      revealVaultNode,
+      pendingDocOpen,
+      clearPendingDocOpen,
     }),
     [
       area,
@@ -312,6 +391,13 @@ export function WorkspaceShellProvider({
       endChat,
       isChatExpanded,
       toggleChatExpanded,
+      vaultTree,
+      toggleVaultNode,
+      selectVaultNode,
+      openVaultDocument,
+      revealVaultNode,
+      pendingDocOpen,
+      clearPendingDocOpen,
     ],
   );
 
