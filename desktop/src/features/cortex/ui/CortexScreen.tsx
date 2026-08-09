@@ -6,7 +6,6 @@ import { visibleRows } from "../store/treeStore";
 import { useVaultSession } from "../store/useVaultSession";
 import { CommandPalette, type CortexCommand } from "./CommandPalette";
 import { ContextPanel } from "./ContextPanel";
-import { Explorer } from "./Explorer";
 import { PaneArea } from "./PaneArea";
 import { QuickSwitcher } from "./QuickSwitcher";
 
@@ -27,7 +26,11 @@ function EmptyState({ title, detail }: { title: string; detail?: string }) {
   );
 }
 
-/** The Cortex workspace: explorer, panes, context — inside Buzz's chrome. */
+/**
+ * The Cortex workspace: panes and context — inside Buzz's chrome. The vault
+ * tree lives in Buzz's own sidebar now (see `features/workspace`), so this
+ * screen no longer carries its own Explorer column.
+ */
 export function CortexScreen() {
   const session = useVaultSession();
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -132,27 +135,6 @@ export function CortexScreen() {
       data-testid="cortex-screen"
       className="flex h-full min-h-0 bg-background text-foreground"
     >
-      <aside className="flex w-64 shrink-0 flex-col border-border border-e">
-        <div className="flex items-center justify-between px-3 py-2">
-          <span className="font-medium text-xs">Cortex</span>
-          {session.indexing ? (
-            <span className="text-2xs text-muted-foreground">Indexing…</span>
-          ) : null}
-          {!session.watching ? (
-            <span className="text-2xs text-destructive">Not live</span>
-          ) : null}
-        </div>
-        <div className="min-h-0 flex-1">
-          <Explorer
-            tree={tree}
-            activeDocId={activeDocId}
-            onExpand={session.expand}
-            onCollapse={session.collapse}
-            onOpen={session.open}
-          />
-        </div>
-      </aside>
-
       <main className="min-w-0 flex-1">
         <PaneArea
           workspace={workspace}
@@ -161,6 +143,7 @@ export function CortexScreen() {
           onOpen={session.open}
           onFocusTab={session.focusTab}
           onCloseTab={session.closeTab}
+          onViewChange={session.setView}
         />
       </main>
 

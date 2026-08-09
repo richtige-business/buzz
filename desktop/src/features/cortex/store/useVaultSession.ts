@@ -22,6 +22,9 @@ import {
   createWorkspaceState,
   focusTab as focusTabIn,
   openDoc,
+  type PaneId,
+  type PaneView,
+  setPaneView,
   splitPane,
   toggleContextPanel,
 } from "./workspaceStore";
@@ -50,7 +53,8 @@ export type SessionAction =
   | { type: "focus"; docId: DocId }
   | { type: "close"; docId: DocId }
   | { type: "split"; orientation: "vertical" | "horizontal" }
-  | { type: "toggleContext" };
+  | { type: "toggleContext" }
+  | { type: "view"; paneId: PaneId; view: PaneView };
 
 export function createInitialSession(): Session {
   return {
@@ -180,6 +184,18 @@ export function reduceSession(
           workspace: toggleContextPanel(session.state.workspace),
         },
       };
+    case "view":
+      return {
+        ...session,
+        state: {
+          ...session.state,
+          workspace: setPaneView(
+            session.state.workspace,
+            action.paneId,
+            action.view,
+          ),
+        },
+      };
     default:
       return session;
   }
@@ -297,5 +313,10 @@ export function useVaultSession(client: VaultClient = vaultClient) {
       [],
     ),
     toggleContext: useCallback(() => dispatch({ type: "toggleContext" }), []),
+    setView: useCallback(
+      (paneId: PaneId, view: PaneView) =>
+        dispatch({ type: "view", paneId, view }),
+      [],
+    ),
   };
 }

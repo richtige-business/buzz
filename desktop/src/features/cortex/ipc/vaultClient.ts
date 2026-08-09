@@ -1,6 +1,7 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 
+import type { GraphLinkRow, GraphNodeRow } from "../lib/vaultToFacetNodes";
 import type {
   Backlink,
   CortexDelta,
@@ -30,6 +31,8 @@ export type VaultClient = {
   docContent(docId: DocId): Promise<string>;
   backlinks(docId: DocId): Promise<Backlink[]>;
   resolveLink(fromDoc: DocId, target: string): Promise<DocId | null>;
+  /** Every document's identity, tags and resolved outbound links — never a body. */
+  graphNodes(): Promise<GraphNodeRow[]>;
   onDelta(handler: (delta: CortexDelta) => void): Promise<() => void>;
 };
 
@@ -64,6 +67,24 @@ function toBacklink(raw: Record<string, unknown>): Backlink {
     title: raw.title as string,
     line: raw.line as number,
     alias: (raw.alias as string | null) ?? null,
+  };
+}
+
+function toGraphLink(raw: Record<string, unknown>): GraphLinkRow {
+  return {
+    toDoc: raw.to_doc as number,
+    toRelPath: raw.to_rel_path as string,
+    toTitle: raw.to_title as string,
+  };
+}
+
+function toGraphNode(raw: Record<string, unknown>): GraphNodeRow {
+  return {
+    docId: raw.id as number,
+    relPath: raw.rel_path as string,
+    title: raw.title as string,
+    tags: raw.tags as string[],
+    links: (raw.links as Record<string, unknown>[]).map(toGraphLink),
   };
 }
 
@@ -120,6 +141,13 @@ export function createVaultClient(invoke: Invoke, listen: Listen): VaultClient {
         fromDoc,
         target,
       })) as DocId | null;
+    },
+    async graphNodes() {
+      const rows = (await invoke("cortex_graph_nodes")) as Record<
+        string,
+        unknown
+      >[];
+      return rows.map(toGraphNode);
     },
     async onDelta(handler) {
       return listen(DELTA_EVENT, (message) =>

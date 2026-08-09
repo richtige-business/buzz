@@ -94,6 +94,50 @@ test("backlinks camel-case docId and preserve a null alias", async () => {
   ]);
 });
 
+test("graphNodes camel-cases node identity, tags and resolved links", async () => {
+  const { invoke, calls } = stubInvoke({
+    cortex_graph_nodes: [
+      {
+        id: 7,
+        rel_path: "brains/products-brain/spec.md",
+        title: "Spec",
+        tags: ["alpha"],
+        links: [
+          { to_doc: 9, to_rel_path: "agents/researcher.md", to_title: "Researcher" },
+        ],
+      },
+      {
+        id: 9,
+        rel_path: "agents/researcher.md",
+        title: "Researcher",
+        tags: [],
+        links: [],
+      },
+    ],
+  });
+  const client = createVaultClient(invoke, noopListen);
+
+  const rows = await client.graphNodes();
+
+  assert.deepEqual(calls, [{ command: "cortex_graph_nodes", args: undefined }]);
+  assert.deepEqual(rows, [
+    {
+      docId: 7,
+      relPath: "brains/products-brain/spec.md",
+      title: "Spec",
+      tags: ["alpha"],
+      links: [{ toDoc: 9, toRelPath: "agents/researcher.md", toTitle: "Researcher" }],
+    },
+    {
+      docId: 9,
+      relPath: "agents/researcher.md",
+      title: "Researcher",
+      tags: [],
+      links: [],
+    },
+  ]);
+});
+
 test("onDelta camel-cases the payload and returns the unsubscribe", async () => {
   let handler;
   let stopped = false;
