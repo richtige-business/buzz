@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "@/shared/lib/cn";
-import { SidebarMenuItem } from "@/shared/ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem } from "@/shared/ui/sidebar";
 import { SidebarMenuLabel } from "@/shared/ui/sidebar-menu-label";
 
 /**
@@ -45,6 +45,16 @@ const HIT_TARGET_SLOT = "grid size-5 shrink-0 place-items-center";
  * purpose — the arrow calls `stopPropagation` so a click on it can never also
  * be read as a click on the label, which is what keeps "expand" and "go"
  * from fighting each other.
+ *
+ * The row itself is `SidebarMenuButton` with `asChild`, not a hand-rolled
+ * `<div>` with its own padding: that's what puts a depth-0 row on exactly the
+ * same left and right edge as Buzz's own `channel-*` rows (they render the
+ * same `sidebarMenuButtonVariants` classes inside the same `SidebarGroup`
+ * inset). A bespoke wrapper here previously added its own left/right padding
+ * on top of the group's, which is the class of drift 03b exists to catch.
+ * `asChild` merges those classes onto this row's own `<div>` — a real
+ * `<button>` cannot be used for the row itself, since it already contains the
+ * nested arrow `<button>`.
  */
 export function WorkspaceVaultRow({
   path,
@@ -57,57 +67,52 @@ export function WorkspaceVaultRow({
   labelTestId,
 }: WorkspaceVaultRowProps) {
   return (
-    <SidebarMenuItem>
-      <div
-        className={cn(
-          "flex w-full min-w-0 items-center gap-1 rounded-md pr-2 text-sm",
-          active
-            ? "bg-sidebar-active font-semibold text-sidebar-active-foreground"
-            : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-        )}
-        data-testid={`workspace-vault-row-${path}`}
-        style={{ paddingLeft: `${4 + depth * 12}px` }}
-      >
-        {arrow.visible ? (
-          <button
-            aria-expanded={arrow.expanded}
-            aria-label={`${arrow.expanded ? "Collapse" : "Expand"} ${label}`}
-            className={cn(
-              HIT_TARGET_SLOT,
-              "rounded text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground",
-            )}
-            data-testid={`workspace-vault-arrow-${path}`}
-            onClick={(event) => {
-              // Two sibling buttons, not nested — this stop is what keeps a
-              // future ancestor click handler (or an accidental one) from
-              // ever reading an arrow click as a label click too.
-              event.stopPropagation();
-              arrow.onToggle();
-            }}
-            type="button"
-          >
-            <ChevronRight
-              className={cn(
-                "size-3.5 transition-transform",
-                arrow.expanded && "rotate-90",
-              )}
-            />
-          </button>
-        ) : (
-          <span aria-hidden className={HIT_TARGET_SLOT} />
-        )}
-        <button
-          className="flex h-8 min-w-0 flex-1 items-center gap-2 py-1 text-left"
+    <SidebarMenuItem data-testid={`workspace-vault-row-${path}`}>
+      <SidebarMenuButton asChild isActive={active}>
+        <div
           data-testid={labelTestId ?? `workspace-vault-label-${path}`}
           onClick={onSelect}
-          type="button"
+          // Depth 0 keeps the button's own p-2 untouched — that's the edge
+          // that has to match Buzz's rows pixel for pixel. Nested entries add
+          // indentation on top of it; the base inset never moves.
+          style={
+            depth > 0 ? { paddingLeft: `${8 + depth * 12}px` } : undefined
+          }
         >
+          {arrow.visible ? (
+            <button
+              aria-expanded={arrow.expanded}
+              aria-label={`${arrow.expanded ? "Collapse" : "Expand"} ${label}`}
+              className={cn(
+                HIT_TARGET_SLOT,
+                "rounded text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+              )}
+              data-testid={`workspace-vault-arrow-${path}`}
+              onClick={(event) => {
+                // Two sibling buttons, not nested — this stop is what keeps a
+                // future ancestor click handler (or an accidental one) from
+                // ever reading an arrow click as a label click too.
+                event.stopPropagation();
+                arrow.onToggle();
+              }}
+              type="button"
+            >
+              <ChevronRight
+                className={cn(
+                  "size-3.5 transition-transform",
+                  arrow.expanded && "rotate-90",
+                )}
+              />
+            </button>
+          ) : (
+            <span aria-hidden className={HIT_TARGET_SLOT} />
+          )}
           <span aria-hidden className="grid size-4 shrink-0 place-items-center">
             {icon}
           </span>
-          <SidebarMenuLabel>{label}</SidebarMenuLabel>
-        </button>
-      </div>
+          <SidebarMenuLabel className="flex-1">{label}</SidebarMenuLabel>
+        </div>
+      </SidebarMenuButton>
     </SidebarMenuItem>
   );
 }
