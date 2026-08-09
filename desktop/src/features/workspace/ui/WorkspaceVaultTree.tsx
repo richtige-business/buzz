@@ -1,8 +1,9 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Brain, FileText, Folder } from "lucide-react";
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { useFeatureSnapshot } from "@/shared/features";
+import { VirtualizedList } from "@/shared/ui/VirtualizedList";
 import type { FolderId, TreeEntry } from "@/features/cortex/ipc/types";
 import { vaultClient } from "@/features/cortex/ipc/vaultClient";
 import {
@@ -61,78 +62,101 @@ function entryIcon(kind: TreeEntry["kind"]) {
 }
 
 /**
- * Renders the already-loaded children of one expanded node.
+ * One flattened, renderable row of the vault-backed sidebar tree.
  *
- * Nested paths are synthesized as `${parentPath}/${entry.id}` — `TreeEntry`
- * never exposes a slug or a filesystem path (see `cortex/ipc/types.ts`), so
- * the numeric vault id is the only stable segment available past the first
- * hop. It is only ever used as an opaque key for tree/test-id state here,
- * never re-parsed back into a path.
+ * Exactly one of `navItem` / `entry` is set — `navItem` for the fixed
+ * depth-0 destinations, `entry` for a vault node loaded under one of them.
+ * Deliberately JSX-free and free of any callback closures so it stays a pure,
+ * unit-testable data shape, mirroring `TreeRow` in the old Explorer's
+ * `treeStore.ts`.
  */
-function VaultChildRows({
-  cache,
-  depth,
-  ensureLoaded,
-  entries,
-  parentPath,
-  setTree,
-  tree,
-}: {
-  cache: NodeCache;
+export type VaultTreeRow = {
+  key: string;
+  path: string;
   depth: number;
-  ensureLoaded: (path: string, folderId: FolderId) => void;
-  entries: readonly TreeEntry[];
-  parentPath: string;
-  setTree: (updater: (state: VaultTreeState) => VaultTreeState) => void;
-  tree: VaultTreeState;
-}) {
-  return (
-    <>
-      {entries.map((entry) => {
-        const path = `${parentPath}/${entry.id}`;
-        const isFolder = entry.kind !== "document";
-        const hasArrow = isFolder && entry.childCount > 0;
-        const expanded = tree.expanded.has(path);
-        const childState = cache.get(path);
+  label: string;
+  active: boolean;
+  labelTestId?: string;
+  hasArrow: boolean;
+  expanded: boolean;
+  navItem: VaultNavItem | null;
+  entry: TreeEntry | null;
+};
 
-        return (
-          <Fragment key={path}>
-            <WorkspaceVaultRow
-              active={tree.selected === path}
-              arrow={
-                hasArrow
-                  ? {
-                      expanded,
-                      onToggle: () => {
-                        setTree((state) => toggleNode(state, path));
-                        ensureLoaded(path, entry.id);
-                      },
-                      visible: true,
-                    }
-                  : { visible: false }
-              }
-              depth={depth}
-              icon={entryIcon(entry.kind)}
-              label={entry.title}
-              onSelect={() => setTree((state) => selectNode(state, path))}
-              path={path}
-            />
-            {hasArrow && expanded && childState?.status === "loaded" ? (
-              <VaultChildRows
-                cache={cache}
-                depth={depth + 1}
-                ensureLoaded={ensureLoaded}
-                entries={childState.entries}
-                parentPath={path}
-                setTree={setTree}
-                tree={tree}
-              />
-            ) : null}
-          </Fragment>
-        );
-      })}
-    </>
-  );
+/**
+ * Flattens the nav destinations plus every expanded, loaded subtree beneath
+ * them into a single ordered row list.
+ *
+ * This is the same trick `treeStore.ts::visibleRows` used for the old
+ * Explorer: a collapsed folder — or one whose children have not loaded yet —
+ * costs nothing here, so the row count stays proportional to what is actually
+ * open, not to vault size. That bounded list is what a virtualized window can
+ * then render a slice of instead of the whole recursive tree.
+ */
+export function flattenVaultTree(
+  items: readonly VaultNavItem[],
+  tree: VaultTreeState,
+  cache: NodeCache,
+  activePathname: string,
+): VaultTreeRow[] {
+  const rows: VaultTreeRow[] = [];
+
+  const walkEntries = (
+    entries: readonly TreeEntry[],
+    parentPath: string,
+    depth: number,
+  ) => {
+    for (const entry of entries) {
+      const path = `${parentPath}/${entry.id}`;
+      const isFolder = entry.kind !== "document";
+      const hasArrow = isFolder && entry.childCount > 0;
+      const expanded = tree.expanded.has(path);
+      rows.push({
+        key: path,
+        path,
+        depth,
+        label: entry.title,
+        active: tree.selected === path,
+        hasArrow,
+        expanded,
+        navItem: null,
+        entry,
+      });
+      if (hasArrow && expanded) {
+        const childState = cache.get(path);
+        if (childState?.status === "loaded") {
+          walkEntries(childState.entries, path, depth + 1);
+        }
+      }
+    }
+  };
+
+  for (const item of items) {
+    const isVaultNode = item.vaultPath !== null;
+    const path = item.vaultPath ?? item.testId;
+    const expanded =
+      isVaultNode && tree.expanded.has(item.vaultPath as string);
+    rows.push({
+      key: item.to,
+      path,
+      depth: 0,
+      label: item.label,
+      active: activePathname === item.to,
+      labelTestId: item.testId,
+      hasArrow: isVaultNode,
+      expanded,
+      navItem: item,
+      entry: null,
+    });
+    if (isVaultNode && expanded) {
+      const childState = cache.get(item.vaultPath as string);
+      if (childState?.status === "loaded") {
+        walkEntries(childState.entries, item.vaultPath as string, 1);
+      }
+    }
+  }
+
+  return rows;
 }
 
 /**
@@ -143,6 +167,15 @@ function VaultChildRows({
  * `WorkspaceVaultRow`: expansion state (`VaultTreeState`) and the lazy fetch
  * cache are both local to this component, not lifted into a shared store —
  * nothing outside the sidebar needs to know which folders are open.
+ *
+ * Rendering is windowed the same way the old Explorer windowed its column
+ * (`Explorer.tsx` + `treeStore.ts::visibleRows`): the full nav-plus-expanded
+ * tree is flattened once into `rows`, and `VirtualizedList` mounts only the
+ * rows currently in view. A recursive `entries.map` component tree — what
+ * this file used to be — cannot do that: React has to mount every descendant
+ * of an expanded node before it can decide which of them are actually
+ * visible. Flattening first is what makes a 600-document brain cost DOM
+ * nodes proportional to the viewport, not to the brain.
  */
 export function WorkspaceVaultTree() {
   const location = useLocation();
@@ -250,52 +283,78 @@ export function WorkspaceVaultTree() {
     [cache, ensureLoaded, fetchAndCache, resolveTopLevelFolderId],
   );
 
-  const rowFor = (item: VaultNavItem) => {
-    const isVaultNode = item.vaultPath !== null;
-    const path = item.vaultPath ?? item.testId;
-    const expanded = isVaultNode && tree.expanded.has(item.vaultPath as string);
-    const childState = isVaultNode
-      ? cache.get(item.vaultPath as string)
-      : undefined;
+  const rows = useMemo(
+    () => flattenVaultTree(items, tree, cache, location.pathname),
+    [items, tree, cache, location.pathname],
+  );
 
-    return (
-      <Fragment key={item.to}>
-        <WorkspaceVaultRow
-          active={location.pathname === item.to}
-          arrow={
-            isVaultNode
-              ? {
-                  expanded,
-                  onToggle: () => {
-                    const vaultPath = item.vaultPath as string;
-                    setTree((state) => toggleNode(state, vaultPath));
-                    ensureTopLevelLoaded(vaultPath);
-                  },
-                  visible: true,
-                }
-              : { visible: false }
-          }
-          depth={0}
-          icon={<item.icon className="size-4" />}
-          label={item.label}
-          labelTestId={item.testId}
-          onSelect={() => void navigate({ to: item.to })}
-          path={path}
-        />
-        {isVaultNode && expanded && childState?.status === "loaded" ? (
-          <VaultChildRows
-            cache={cache}
-            depth={1}
-            ensureLoaded={ensureLoaded}
-            entries={childState.entries}
-            parentPath={item.vaultPath as string}
-            setTree={setTree}
-            tree={tree}
-          />
-        ) : null}
-      </Fragment>
-    );
-  };
+  // Both handlers take the row rather than closing over one — stable
+  // identities across renders, which matters here: VirtualizedList
+  // re-renders internally on every scroll tick, and a fresh closure per row
+  // on every WorkspaceVaultTree render would do needless work each time the
+  // nav/tree/cache actually changes (AGENTS.md § Common Gotchas #7).
+  const handleToggle = useCallback(
+    (row: VaultTreeRow) => {
+      if (row.navItem) {
+        const vaultPath = row.navItem.vaultPath as string;
+        setTree((state) => toggleNode(state, vaultPath));
+        ensureTopLevelLoaded(vaultPath);
+      } else if (row.entry) {
+        setTree((state) => toggleNode(state, row.path));
+        ensureLoaded(row.path, row.entry.id);
+      }
+    },
+    [ensureLoaded, ensureTopLevelLoaded, setTree],
+  );
 
-  return <>{items.map(rowFor)}</>;
+  const handleSelect = useCallback(
+    (row: VaultTreeRow) => {
+      if (row.navItem) {
+        void navigate({ to: row.navItem.to });
+      } else {
+        setTree((state) => selectNode(state, row.path));
+      }
+    },
+    [navigate, setTree],
+  );
+
+  const renderRow = useCallback(
+    (row: VaultTreeRow) => (
+      <WorkspaceVaultRow
+        active={row.active}
+        arrow={
+          row.hasArrow
+            ? {
+                expanded: row.expanded,
+                onToggle: () => handleToggle(row),
+                visible: true,
+              }
+            : { visible: false }
+        }
+        depth={row.depth}
+        icon={
+          row.navItem ? (
+            <row.navItem.icon className="size-4" />
+          ) : row.entry ? (
+            entryIcon(row.entry.kind)
+          ) : null
+        }
+        label={row.label}
+        labelTestId={row.labelTestId}
+        onSelect={() => handleSelect(row)}
+        path={row.path}
+      />
+    ),
+    [handleSelect, handleToggle],
+  );
+
+  return (
+    <VirtualizedList
+      className="max-h-96"
+      estimateSize={32}
+      getItemKey={(row) => row.key}
+      items={rows}
+      renderItem={renderRow}
+    />
+  );
 }
