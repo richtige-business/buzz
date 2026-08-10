@@ -747,6 +747,7 @@ pub fn run() {
             crate::cortex_vault::api::cortex_open_vault,
             crate::cortex_vault::api::cortex_tree,
             crate::cortex_vault::api::cortex_doc_meta,
+            crate::cortex_vault::api::cortex_doc_ancestors,
             crate::cortex_vault::api::cortex_doc_content,
             crate::cortex_vault::api::cortex_backlinks,
             crate::cortex_vault::api::cortex_resolve_link,

@@ -28,6 +28,13 @@ export type VaultClient = {
   closeVault(): Promise<void>;
   tree(folderId: FolderId | null): Promise<TreeEntry[]>;
   docMeta(docId: DocId): Promise<DocMeta>;
+  /**
+   * The full ancestor `FolderId` chain of a document's own folder, outermost
+   * first, ending with the document's immediate parent — every id the
+   * sidebar must expand to reveal the document. See
+   * `resolveGraphNodeVaultPath.ts` for the one caller.
+   */
+  docAncestors(docId: DocId): Promise<FolderId[]>;
   docContent(docId: DocId): Promise<string>;
   backlinks(docId: DocId): Promise<Backlink[]>;
   resolveLink(fromDoc: DocId, target: string): Promise<DocId | null>;
@@ -125,6 +132,9 @@ export function createVaultClient(invoke: Invoke, listen: Listen): VaultClient {
       return toDocMeta(
         (await invoke("cortex_doc_meta", { docId })) as Record<string, unknown>,
       );
+    },
+    async docAncestors(docId) {
+      return (await invoke("cortex_doc_ancestors", { docId })) as FolderId[];
     },
     async docContent(docId) {
       return (await invoke("cortex_doc_content", { docId })) as string;

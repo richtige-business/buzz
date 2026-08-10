@@ -251,6 +251,51 @@ pub fn doc_meta(conn: &Connection, doc_id: DocId) -> Result<DocMeta, VaultError>
     })
 }
 
+/// The full ancestor `FolderId` chain of a document's own folder, outermost
+/// first, ending with the document's immediate parent — every id on this
+/// list is a real node in the sidebar tree, so the sidebar must expand all
+/// of them to reveal the document.
+///
+/// Same cursor-loop shape as `doc_meta`'s breadcrumb walk, but deliberately
+/// does NOT reuse its trimming: `doc_meta` keeps only the display-worthy
+/// part of the chain (from the first brain down, as titles) because it
+/// builds a breadcrumb. This returns every folder above that too, as ids —
+/// the sidebar tree has a real row for each of them, id-addressed, so a
+/// folder's display title drifting from its on-disk name can never break
+/// this walk the way it could a title-matching one. The only folder
+/// excluded is the vault root sentinel itself (`rel_path == ""`), which
+/// has no row in the tree — `tree_children`'s root case reads it the same
+/// way.
+pub fn doc_ancestors(conn: &Connection, doc_id: DocId) -> Result<Vec<FolderId>, VaultError> {
+    let folder_id: FolderId = conn
+        .query_row("SELECT folder_id FROM doc WHERE id = ?1", [doc_id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .ok_or_else(|| VaultError::NotFound(format!("document {doc_id}")))?;
+
+    let mut chain: Vec<FolderId> = Vec::new();
+    let mut cursor = Some(folder_id);
+    while let Some(id) = cursor {
+        let row: Option<(String, Option<FolderId>)> = conn
+            .query_row(
+                "SELECT rel_path, parent_id FROM folder WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((rel_path, parent)) = row else {
+            break;
+        };
+        if !rel_path.is_empty() {
+            chain.push(id);
+        }
+        cursor = parent;
+    }
+    chain.reverse();
+    Ok(chain)
+}
+
 /// Incoming links. One indexed lookup — the frontend never scans for these.
 #[derive(Debug, Clone, Serialize)]
 pub struct Backlink {

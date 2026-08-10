@@ -9,9 +9,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use super::queries::{
-    backlinks as query_backlinks, doc_meta as query_doc_meta, doc_rel_path,
-    graph_nodes as query_graph_nodes, resolve_one_link, tree_children, Backlink, DocMeta,
-    GraphNode, TreeEntry,
+    backlinks as query_backlinks, doc_ancestors as query_doc_ancestors, doc_meta as query_doc_meta,
+    doc_rel_path, graph_nodes as query_graph_nodes, resolve_one_link, tree_children, Backlink,
+    DocMeta, GraphNode, TreeEntry,
 };
 use super::scanner::{default_ignores, scan_paths, scan_vault};
 use super::schema::open_index;
@@ -203,6 +203,20 @@ pub async fn cortex_doc_meta(
 ) -> Result<DocMeta, String> {
     locked(&state, |vault| {
         query_doc_meta(&vault.conn, doc_id).map_err(String::from)
+    })
+}
+
+/// The full ancestor `FolderId` chain of a document's own folder, outermost
+/// first — every id the sidebar must expand to reveal the document. See
+/// `queries::doc_ancestors`'s doc comment for why this is untrimmed, unlike
+/// `cortex_doc_meta`'s breadcrumb.
+#[tauri::command]
+pub async fn cortex_doc_ancestors(
+    doc_id: i64,
+    state: State<'_, VaultHandle>,
+) -> Result<Vec<i64>, String> {
+    locked(&state, |vault| {
+        query_doc_ancestors(&vault.conn, doc_id).map_err(String::from)
     })
 }
 

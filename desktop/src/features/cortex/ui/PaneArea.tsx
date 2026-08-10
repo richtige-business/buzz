@@ -28,13 +28,12 @@ export type PaneAreaProps = {
   titles: ReadonlyMap<number, string>;
   onOpen: (docId: number) => void;
   /**
-   * A node in the graph view resolved to a real document — pass its
-   * vault-relative path up alongside the `DocId` so the caller can reveal it
-   * in the sidebar tree. Optional: the graph is the only pane view that has
-   * a `relPath` to offer (see `resolveGraphNodeVaultPath.ts`'s doc comment
-   * for why nothing else in the pane collects one for free).
+   * A node in the graph view resolved to a real document — pass its `DocId`
+   * up so the caller can reveal it in the sidebar tree (see
+   * `resolveGraphNodeVaultPath.ts`). Optional: the graph is the only pane
+   * view with a reveal target to offer.
    */
-  onRevealDocument?: (relPath: string, docId: number) => void;
+  onRevealDocument?: (docId: number) => void;
   onFocusTab: (docId: number) => void;
   onCloseTab: (docId: number) => void;
   onViewChange: (paneId: PaneId, view: PaneView) => void;
@@ -50,14 +49,12 @@ export type PaneAreaProps = {
 
 /**
  * The pane's laid-out facet graph, plus a lookup back to each node's
- * `DocId` and vault-relative path (the latter only for reveal — see
- * `onRevealDocument` above).
+ * `DocId`.
  */
 type PaneGraphData = {
   graph: Graph;
   layout: LayoutResult;
   docByNodeId: ReadonlyMap<string, number>;
-  relPathByDocId: ReadonlyMap<number, string>;
 };
 
 /** Node ids are the vault-relative path with the `.md` suffix stripped — see
@@ -79,7 +76,7 @@ function PaneGraph({
 }: {
   view: "graph2d" | "graph3d";
   onOpen: (docId: number) => void;
-  onReveal?: (relPath: string, docId: number) => void;
+  onReveal?: (docId: number) => void;
 }) {
   const [data, setData] = useState<PaneGraphData | "loading" | "error">(
     "loading",
@@ -100,7 +97,6 @@ function PaneGraph({
           docByNodeId: new Map(
             rows.map((row) => [nodeIdFromRelPath(row.relPath), row.docId]),
           ),
-          relPathByDocId: new Map(rows.map((row) => [row.docId, row.relPath])),
         });
       })
       .catch(() => {
@@ -128,8 +124,7 @@ function PaneGraph({
     const docId = data.docByNodeId.get(nodeId);
     if (docId === undefined) return;
     onOpen(docId);
-    const relPath = data.relPathByDocId.get(docId);
-    if (relPath) onReveal?.(relPath, docId);
+    onReveal?.(docId);
   };
 
   return view === "graph2d" ? (

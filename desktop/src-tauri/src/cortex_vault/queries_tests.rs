@@ -191,6 +191,70 @@ fn a_document_outside_any_brain_keeps_its_folder_titles() {
 }
 
 #[test]
+fn doc_ancestors_returns_the_full_untrimmed_chain_including_the_immediate_parent() {
+    let (_v, conn) = open();
+    put(
+        &conn,
+        "brains/products-brain/products-brain.md",
+        "---\ntitle: Products\n---\n",
+    );
+    put(
+        &conn,
+        "brains/products-brain/cmndr/index.md",
+        "---\ntitle: CMNDR\n---\n",
+    );
+    let leaf = put(
+        &conn,
+        "brains/products-brain/cmndr/spec.md",
+        "# Spec\n## Details\n#alpha\n",
+    );
+    refresh_brain_kinds(&conn).expect("refresh");
+
+    let brains_id: i64 = conn
+        .query_row("SELECT id FROM folder WHERE rel_path = 'brains'", [], |r| {
+            r.get(0)
+        })
+        .expect("brains id");
+    let products_brain_id: i64 = conn
+        .query_row(
+            "SELECT id FROM folder WHERE rel_path = 'brains/products-brain'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("products-brain id");
+    let cmndr_id: i64 = conn
+        .query_row(
+            "SELECT id FROM folder WHERE rel_path = 'brains/products-brain/cmndr'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("cmndr id");
+
+    let ancestors = doc_ancestors(&conn, leaf).expect("ancestors");
+    assert_eq!(
+        ancestors,
+        vec![brains_id, products_brain_id, cmndr_id],
+        "the full untrimmed chain, outermost first, including the doc's own \
+         immediate parent — unlike doc_meta's breadcrumb, this must not be \
+         trimmed to start at the first brain"
+    );
+}
+
+#[test]
+fn doc_ancestors_is_empty_for_a_document_directly_at_the_vault_root() {
+    let (_v, conn) = open();
+    let leaf = put(&conn, "note.md", "# Note\n");
+    let ancestors = doc_ancestors(&conn, leaf).expect("ancestors");
+    assert_eq!(ancestors, Vec::<i64>::new());
+}
+
+#[test]
+fn doc_ancestors_errors_for_an_unknown_doc() {
+    let (_v, conn) = open();
+    assert!(doc_ancestors(&conn, 9999).is_err());
+}
+
+#[test]
 fn backlinks_come_back_with_the_source_title_and_line() {
     let (_v, conn) = open();
     let target = put(&conn, "target.md", "# Target\n");

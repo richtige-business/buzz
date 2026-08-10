@@ -60,24 +60,19 @@ export function CortexScreen() {
   }, [shell.pendingDocOpen, session.open, shell.clearPendingDocOpen]);
 
   /**
-   * Graph -> sidebar. `PaneArea`'s graph view is the only pane view that has
-   * a clicked node's vault-relative path on hand (see `PaneArea.tsx`'s
-   * `onRevealDocument`), so it hands the path up here rather than resolving
-   * it itself — that keeps the id-to-path bridge
-   * (`resolveGraphNodeVaultPath`) out of the rendering component. Best
-   * effort: a `null` result (a folder title drifted from its on-disk name)
-   * just means the document opens without being revealed.
+   * Graph -> sidebar. `PaneArea`'s graph view is the only pane view that
+   * hands a clicked node's `DocId` up for reveal (see `PaneArea.tsx`'s
+   * `onRevealDocument`), so it resolves the sidebar path here rather than in
+   * the rendering component — that keeps the id-to-path bridge
+   * (`resolveGraphNodeVaultPath`) out of it. The backend's ancestor chain is
+   * exact and id-addressed, so this can no longer silently fail to reveal a
+   * real document; a rejected promise here means the vault itself errored.
    */
   const handleRevealDocument = useCallback(
-    (relPath: string, docId: DocId) => {
-      void resolveGraphNodeVaultPath(
-        vaultClient,
-        navItems,
-        relPath,
-        docId,
-      ).then((path) => {
-        if (path) shell.revealVaultNode(path);
-      });
+    (docId: DocId) => {
+      void resolveGraphNodeVaultPath(vaultClient, navItems, docId).then(
+        (path) => shell.revealVaultNode(path),
+      );
     },
     [navItems, shell],
   );

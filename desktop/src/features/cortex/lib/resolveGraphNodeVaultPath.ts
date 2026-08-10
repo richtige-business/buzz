@@ -11,6 +11,7 @@ export type VaultPathNavItem = { vaultPath: string | null };
 /** The subset of `VaultClient` this resolver calls. */
 export type TreeFetcher = {
   tree(folderId: FolderId | null): Promise<TreeEntry[]>;
+  docAncestors(docId: DocId): Promise<FolderId[]>;
 };
 
 function titleMatch(
@@ -25,87 +26,70 @@ function titleMatch(
 }
 
 /**
- * Resolve a document's vault-relative path (`GraphNodeRow.relPath`, e.g.
- * `"agents/codex-runtime.md"`, as returned by `cortex_graph_nodes`) into the
- * sidebar tree's own addressing scheme (`"<vaultPath>/<folderId>/.../<docId>"`,
- * see `WorkspaceVaultTree.tsx`'s `flattenVaultTree`), so that
- * `WorkspaceShellContext.revealVaultNode` can expand and select it.
+ * Resolve a document's real ancestor `FolderId` chain (`cortex_doc_ancestors`)
+ * into the sidebar tree's own addressing scheme
+ * (`"<vaultPath>/<folderId>/.../<docId>"`, see `WorkspaceVaultTree.tsx`'s
+ * `flattenVaultTree`), so that `WorkspaceShellContext.revealVaultNode` can
+ * expand and select it.
  *
- * Why this walk exists at all, rather than reading an ancestor chain off the
- * backend directly: no `cortex_*` command returns one. `cortex_doc_meta`'s
- * `breadcrumb` is titles only, and its own doc comment on the Rust side is
- * explicit that it is "never a path" — folders above the first brain are
- * deliberately stripped, and titles can legitimately repeat where folder ids
- * cannot. `rel_path` is the one piece of exact, unambiguous data connecting
- * a document to a location, so this resolver walks it down one path segment
- * at a time, turning each folder-name segment into a real `FolderId` by
- * title-matching that level's children — the same best-effort technique
- * `matchTopLevelFolder` (`WorkspaceVaultTree.tsx`) already uses for the top
- * level, extended to every level below it. It is fetch-driven (one
- * `tree()` call per level) rather than reading the sidebar's own node cache,
- * because that cache is private component state and a graph click can name
- * a document whose ancestors the sidebar has never fetched.
- *
- * Best-effort like its precedent: if any folder segment's title has drifted
- * from its on-disk directory name (an anchor doc overriding the display
- * title, for instance), that segment fails to match and this returns `null`
- * rather than guess. The caller still opens the document — it just does not
- * get revealed in the sidebar. The final segment is never title-matched: the
- * document itself is addressed by the real `docId` the caller already has,
- * which is exactly the id-problem answer used everywhere else in this
- * bridge — identity by id, never by parsing a path.
+ * The chain (outermost folder first, ending with the document's immediate
+ * parent) is exact and id-addressed — it can never drift the way matching
+ * `rel_path` segments against `cortex_tree` titles could, because it never
+ * looks at a title to walk the chain. The one title lookup that remains is
+ * unavoidable rather than best-effort: `VaultNavItem.vaultPath` (a "promoted
+ * destination" like `"agents"`) is a name, not a stored folder id — see
+ * `workspaceVaultNav.ts` — so recognising that the chain's outermost folder
+ * *is* a promoted destination still means resolving that name against the
+ * vault root's real children once, the same technique `matchTopLevelFolder`
+ * (`WorkspaceVaultTree.tsx`) already uses to render that destination's own
+ * row. Unlike the old segment-by-segment walk, this comparison is by real
+ * `FolderId`, not by re-matching a title at every level, so a display title
+ * drifting anywhere below the root can no longer break the reveal — at
+ * worst, a destination name drifting from its own top folder's title just
+ * means that folder is treated as living directly under the vault root
+ * (Brain) instead of under its destination, which is still a real, correct
+ * reveal path, not a failure.
  */
 export async function resolveGraphNodeVaultPath(
   client: TreeFetcher,
   navItems: readonly VaultPathNavItem[],
-  relPath: string,
   docId: DocId,
-): Promise<string | null> {
-  const segments = relPath.split("/").filter((segment) => segment.length > 0);
-  segments.pop(); // the filename itself — never title-matched, see above
-
-  const rootEntries = await client.tree(null);
-
-  const [topSegment, ...afterTop] = segments;
-  const namedDestination = topSegment
-    ? navItems.find(
-        (item) =>
-          item.vaultPath !== null &&
-          item.vaultPath !== "" &&
-          item.vaultPath.toLowerCase() === topSegment.toLowerCase(),
-      )
-    : undefined;
-
-  let path: string;
-  let folderId: FolderId | null;
-  let remaining: readonly string[];
-
-  if (namedDestination?.vaultPath) {
-    // A promoted destination (e.g. "agents") owns this document. Its own
-    // sidebar row is keyed by the destination's name, not a folder id — see
-    // `flattenVaultTree`'s nav-item branch — so the resolved id only starts
-    // appearing at the next level down.
-    const top = titleMatch(rootEntries, namedDestination.vaultPath);
-    if (!top) return null;
-    path = namedDestination.vaultPath;
-    folderId = top.id;
-    remaining = afterTop;
-  } else {
-    // No destination's name matches the first segment — this document hangs
-    // directly off the vault root, reachable only through the Brain
-    // destination (`vaultPath === ""`), whose row never appends an id for
-    // the root itself either.
-    path = "";
-    folderId = null;
-    remaining = segments;
+): Promise<string> {
+  const ancestors = await client.docAncestors(docId);
+  if (ancestors.length === 0) {
+    // The document sits directly at the vault root, with no containing
+    // folder at all — reachable only through the Brain destination
+    // (`vaultPath === ""`), whose row never appends an id for the root
+    // itself either.
+    return `/${docId}`;
   }
 
-  for (const segment of remaining) {
-    const children = folderId === null ? rootEntries : await client.tree(folderId);
-    const match = titleMatch(children, segment);
-    if (!match) return null;
-    path = `${path}/${match.id}`;
-    folderId = match.id;
+  const [topFolderId, ...rest] = ancestors;
+  const rootEntries = await client.tree(null);
+  const namedDestination = navItems.find((item) => {
+    if (!item.vaultPath) return false;
+    return titleMatch(rootEntries, item.vaultPath)?.id === topFolderId;
+  });
+
+  let path: string;
+  let remaining: readonly FolderId[];
+  if (namedDestination?.vaultPath) {
+    // A promoted destination (e.g. "agents") owns the outermost folder. Its
+    // own sidebar row is keyed by the destination's name, not a folder id —
+    // see `flattenVaultTree`'s nav-item branch — so the numeric chain only
+    // starts appearing at the next level down.
+    path = namedDestination.vaultPath;
+    remaining = rest;
+  } else {
+    // No destination's name matches the outermost folder — this document
+    // hangs directly off the vault root, reachable only through the Brain
+    // destination (`vaultPath === ""`).
+    path = "";
+    remaining = ancestors;
+  }
+
+  for (const folderId of remaining) {
+    path = `${path}/${folderId}`;
   }
 
   return `${path}/${docId}`;
