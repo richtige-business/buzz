@@ -1,6 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Calendar, Inbox, Store } from "lucide-react";
 
+import { WORKSPACE_BRAIN_NAV } from "@/features/workspace/model/workspaceNavigation";
+
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
@@ -14,6 +16,7 @@ import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceS
  */
 
 type WorkspaceGlobalActionsProps = {
+  onOpenBrain: () => void;
   onOpenCalendar: () => void;
   onOpenInbox: () => void;
   onOpenMarketplace: () => void;
@@ -37,6 +40,7 @@ export function WorkspaceSidebarGlobalActions() {
   return (
     <div className="mb-1.5 flex items-center px-1.5">
       <WorkspaceGlobalActions
+        onOpenBrain={() => void navigate({ to: WORKSPACE_BRAIN_NAV.to })}
         onOpenCalendar={() => void navigate({ to: "/reminders" })}
         onOpenInbox={() => void navigate({ to: "/inbox" })}
         onOpenMarketplace={() => void navigate({ to: "/marketplace" })}
@@ -46,6 +50,7 @@ export function WorkspaceSidebarGlobalActions() {
 }
 
 export function WorkspaceGlobalActions({
+  onOpenBrain,
   onOpenCalendar,
   onOpenInbox,
   onOpenMarketplace,
@@ -59,6 +64,18 @@ export function WorkspaceGlobalActions({
       label: "Inbox",
       onSelect: onOpenInbox,
       testId: "workspace-open-inbox",
+    },
+    {
+      // Brain sits beside Inbox rather than in the navigation list below: the
+      // vault is the workspace's subject, reached constantly, so it earns a
+      // permanent glyph instead of a row that scrolls with the rest.
+      //
+      // Keeps the list row's `workspace-nav-brain` id — the destination moved
+      // out of the list, it was not removed, and the suites address it by id.
+      icon: WORKSPACE_BRAIN_NAV.icon,
+      label: WORKSPACE_BRAIN_NAV.label,
+      onSelect: onOpenBrain,
+      testId: WORKSPACE_BRAIN_NAV.testId,
     },
     {
       icon: Calendar,

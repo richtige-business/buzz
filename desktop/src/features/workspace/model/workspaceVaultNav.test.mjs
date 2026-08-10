@@ -3,10 +3,10 @@ import test from "node:test";
 
 import { VAULT_NAV, vaultNavItems } from "./workspaceVaultNav.ts";
 
-test("Brain leads, Dashboard follows", () => {
+test("Dashboard leads, Agents follows", () => {
   const items = vaultNavItems({ projects: true, workflows: true });
-  assert.equal(items[0].testId, "workspace-nav-brain");
-  assert.equal(items[1].testId, "workspace-nav-dashboard");
+  assert.equal(items[0].testId, "workspace-nav-dashboard");
+  assert.equal(items[1].testId, "open-agents-view");
 });
 
 test("Agents is promoted into the sidebar and keeps its existing id", () => {
@@ -17,23 +17,24 @@ test("Agents is promoted into the sidebar and keeps its existing id", () => {
 });
 
 test("only destinations with a real folder are expandable", () => {
-  // `null` means no arrow. `""` is the vault root, which does expand — Brain's
-  // arrow reveals the folders that did not get their own promoted row. Do not
-  // "simplify" this to a truthy filter: that would assert Brain has no arrow.
+  // `null` means no arrow. Every remaining expandable entry is a named
+  // top-level folder: the vault root ("") left the list with Brain.
   const expandable = VAULT_NAV.filter((item) => item.vaultPath !== null).map(
     (i) => i.vaultPath,
   );
   assert.deepEqual(
     expandable.sort(),
-    ["", "agents", "capabilities", "library", "projects"].sort(),
+    ["agents", "capabilities", "library", "projects"].sort(),
   );
   const dashboard = VAULT_NAV.find((item) => item.to === "/");
   assert.equal(dashboard.vaultPath, null);
 });
 
-test("Brain is the vault root rather than one folder inside it", () => {
-  const brain = VAULT_NAV.find((item) => item.to === "/brain");
-  assert.equal(brain.vaultPath, "");
+test("Brain is not a list row — it lives in the global icon strip", () => {
+  assert.equal(
+    VAULT_NAV.some((item) => item.to === "/brain"),
+    false,
+  );
 });
 
 test("flagged destinations disappear while their flag is off", () => {
@@ -42,5 +43,5 @@ test("flagged destinations disappear while their flag is off", () => {
     items.some((i) => i.to === "/projects" || i.to === "/workflows"),
     false,
   );
-  assert.equal(items[0].testId, "workspace-nav-brain");
+  assert.equal(items[0].testId, "workspace-nav-dashboard");
 });

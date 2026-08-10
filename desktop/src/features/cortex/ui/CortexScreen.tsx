@@ -12,6 +12,7 @@ import { visibleRows } from "../store/treeStore";
 import { useVaultSession } from "../store/useVaultSession";
 import { CommandPalette, type CortexCommand } from "./CommandPalette";
 import { ContextPanel } from "./ContextPanel";
+import { Explorer } from "./Explorer";
 import { PaneArea } from "./PaneArea";
 import { QuickSwitcher } from "./QuickSwitcher";
 
@@ -33,9 +34,13 @@ function EmptyState({ title, detail }: { title: string; detail?: string }) {
 }
 
 /**
- * The Cortex workspace: panes and context — inside Buzz's chrome. The vault
- * tree lives in Buzz's own sidebar now (see `features/workspace`), so this
- * screen no longer carries its own Explorer column.
+ * The Cortex workspace: explorer, panes and context — inside Buzz's chrome.
+ *
+ * The tree column lives here rather than in Buzz's sidebar. It was moved into
+ * the sidebar for a while, but Brain has since become a glyph in the global
+ * icon strip beside Inbox, and the sidebar list only carries named top-level
+ * folders (see `workspaceVaultNav.ts`). Without this column there would be no
+ * way to browse the vault root anywhere in the app — only Cmd+O and the graph.
  */
 export function CortexScreen() {
   const session = useVaultSession();
@@ -175,6 +180,19 @@ export function CortexScreen() {
       data-testid="cortex-screen"
       className="flex h-full min-h-0 bg-background text-foreground"
     >
+      <aside
+        className="w-60 shrink-0 border-border border-e"
+        data-testid="cortex-explorer"
+      >
+        <Explorer
+          tree={tree}
+          activeDocId={activeDocId}
+          onExpand={session.expand}
+          onCollapse={session.collapse}
+          onOpen={session.open}
+        />
+      </aside>
+
       <main className="min-w-0 flex-1">
         <PaneArea
           workspace={workspace}

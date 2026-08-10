@@ -1,6 +1,5 @@
 import {
   WORKSPACE_AGENTS_NAV,
-  WORKSPACE_BRAIN_NAV,
   WORKSPACE_DASHBOARD_NAV,
   WORKSPACE_RESOURCE_NAV,
   type WorkspaceNavItem,
@@ -20,7 +19,11 @@ function bind(item: WorkspaceNavItem, vaultPath: string | null): VaultNavItem {
 }
 
 export const VAULT_NAV: readonly VaultNavItem[] = [
-  bind(WORKSPACE_BRAIN_NAV, ""),
+  // Dashboard leads: it is where you land, so it reads first.
+  //
+  // Brain is deliberately absent. It moved up to the global icon strip beside
+  // Inbox, so the vault root is no longer a row here — the remaining entries
+  // are all top-level folders.
   bind(WORKSPACE_DASHBOARD_NAV, null),
   bind(WORKSPACE_AGENTS_NAV, "agents"),
   ...WORKSPACE_RESOURCE_NAV.map((item) => {
