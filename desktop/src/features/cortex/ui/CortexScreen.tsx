@@ -190,6 +190,8 @@ export function CortexScreen() {
           onFocusTab={session.focusTab}
           onCloseTab={session.closeTab}
           onViewChange={session.setView}
+          watching={session.watching}
+          indexing={session.indexing}
         />
       </main>
 

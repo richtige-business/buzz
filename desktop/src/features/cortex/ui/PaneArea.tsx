@@ -38,6 +38,14 @@ export type PaneAreaProps = {
   onFocusTab: (docId: number) => void;
   onCloseTab: (docId: number) => void;
   onViewChange: (paneId: PaneId, view: PaneView) => void;
+  /**
+   * Vault filesystem-watcher liveness, surfaced in every pane header — the
+   * one signal that tells the user their Brain may be silently going stale.
+   * Vault-wide (from `useVaultSession`), not per pane; every pane shows the
+   * same value so the signal stays visible regardless of split layout.
+   */
+  watching: boolean;
+  indexing: boolean;
 };
 
 /**
@@ -181,6 +189,41 @@ function TabStrip({
 }
 
 /**
+ * Vault filesystem-watcher liveness, shown in every pane header. Renders
+ * nothing when the vault is watching and not indexing — the common case —
+ * so the badge only draws attention when there's something to say.
+ */
+function VaultStatusBadge({
+  watching,
+  indexing,
+}: {
+  watching: boolean;
+  indexing: boolean;
+}) {
+  if (indexing) {
+    return (
+      <span
+        data-testid="cortex-vault-status"
+        className="shrink-0 px-2 text-2xs text-muted-foreground"
+      >
+        Indexing…
+      </span>
+    );
+  }
+  if (!watching) {
+    return (
+      <span
+        data-testid="cortex-vault-status"
+        className="shrink-0 px-2 text-2xs text-warning"
+      >
+        Not live
+      </span>
+    );
+  }
+  return null;
+}
+
+/**
  * Panes side by side. Only the active tab of each pane renders — inactive tabs
  * keep their identity in the store but hold no DOM (Obsidian's deferred views).
  */
@@ -193,6 +236,8 @@ export function PaneArea({
   onFocusTab,
   onCloseTab,
   onViewChange,
+  watching,
+  indexing,
 }: PaneAreaProps) {
   const panes = workspace.paneOrder
     .map((id) => workspace.panes[id])
@@ -219,6 +264,7 @@ export function PaneArea({
               onFocusTab={onFocusTab}
               onCloseTab={onCloseTab}
             />
+            <VaultStatusBadge watching={watching} indexing={indexing} />
             <div className="shrink-0 px-1">
               <PaneViewSwitcher
                 view={pane.view}
