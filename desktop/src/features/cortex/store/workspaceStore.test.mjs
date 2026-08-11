@@ -28,7 +28,11 @@ test("setPaneView changes one pane's view and returns a new workspace", () => {
 
   assert.notEqual(next, state, "a new workspace object is returned");
   assert.equal(next.panes[paneId].view, "graph2d");
-  assert.equal(state.panes[paneId].view, "document", "the original is untouched");
+  assert.equal(
+    state.panes[paneId].view,
+    "document",
+    "the original is untouched",
+  );
 });
 
 test("setPaneView on an unknown pane id returns the workspace unchanged", () => {

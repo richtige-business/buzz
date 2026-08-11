@@ -108,9 +108,7 @@ function PaneGraph({
   }, []);
 
   if (data === "loading") {
-    return (
-      <p className="p-6 text-muted-foreground text-sm">Loading graph…</p>
-    );
+    return <p className="p-6 text-muted-foreground text-sm">Loading graph…</p>;
   }
   if (data === "error") {
     return (

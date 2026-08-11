@@ -10,7 +10,13 @@
  */
 
 import { normalise } from "@/features/brain/engine/normalise";
-import type { Facet, FacetType, Node, NodeKind, Value } from "@/features/brain/engine/types";
+import type {
+  Facet,
+  FacetType,
+  Node,
+  NodeKind,
+  Value,
+} from "@/features/brain/engine/types";
 
 /** One resolved outbound wikilink, as returned by `cortex_graph_nodes`. */
 export interface GraphLinkRow {
@@ -72,9 +78,10 @@ export function vaultToFacetNodes(rows: readonly GraphNodeRow[]): Node[] {
       ...row.links.map((link) => basename(idFromRelPath(link.toRelPath))),
     ];
 
-    const facets = [facet("topic", row.tags), facet("entity", entityRaws)].filter(
-      (f): f is Facet => f !== null,
-    );
+    const facets = [
+      facet("topic", row.tags),
+      facet("entity", entityRaws),
+    ].filter((f): f is Facet => f !== null);
 
     return {
       id,

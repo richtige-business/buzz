@@ -130,8 +130,7 @@ export function flattenVaultTree(
   for (const item of items) {
     const isVaultNode = item.vaultPath !== null;
     const path = item.vaultPath ?? item.testId;
-    const expanded =
-      isVaultNode && tree.expanded.has(item.vaultPath as string);
+    const expanded = isVaultNode && tree.expanded.has(item.vaultPath as string);
     rows.push({
       key: item.to,
       path,

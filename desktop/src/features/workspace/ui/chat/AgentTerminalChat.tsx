@@ -33,6 +33,10 @@ import {
 } from "@/features/workspace/ui/dashboard/WorkspaceComposer";
 import { WorkspaceOrbSlot } from "@/features/workspace/ui/dashboard/WorkspaceHeroOrbLayer";
 import { WorkspaceAppPanel } from "@/features/workspace/ui/WorkspaceAppPanel";
+import {
+  CONVERSATION_PANEL_CLASS,
+  FLOATING_COMPOSER_WIDTH_CLASS,
+} from "@/features/workspace/ui/conversationFrame";
 import { WorkspaceCanvasBody } from "@/features/workspace/ui/WorkspaceCanvas";
 import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
 import {
@@ -182,10 +186,14 @@ export function AgentTerminalChat({
             className={cn(
               "flex min-h-0 min-w-0 flex-col",
               shell?.activeApp ? "flex-[0.85]" : "flex-1",
+              "relative",
             )}
           >
-            {/* The window. */}
-            <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
+            {/* The conversation, flat on the workspace background — see
+                `conversationFrame.ts` for why it is no longer a card. */}
+            <section
+              className={cn(CONVERSATION_PANEL_CLASS, "overflow-hidden")}
+            >
               {/* The agent's identity lives in the window header itself, so the
                   window can use the full height of the surface. */}
               {/* No traffic lights: the window cannot be closed, so controls
@@ -230,8 +238,10 @@ export function AgentTerminalChat({
                 </div>
               </header>
 
-              {/* The history scrolls within the window, not the page. */}
-              <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-7 py-7">
+              {/* The history scrolls within the frame, not the page. The tall
+                  bottom pad is the floating composer's clearance — without it
+                  the bar sits on top of the last message. */}
+              <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-7 pt-7 pb-44">
                 {turns.map((turn, index) =>
                   turn.role === "user" ? (
                     <p
@@ -308,30 +318,41 @@ export function AgentTerminalChat({
               </div>
             </section>
 
-            {/* Composer — detached below the window and INSIDE the chat column,
-                as in the design bundle. Being in the column is what makes it
-                travel: opening a connected app narrows the column to flex .85
-                and the bar moves left with it, while the app panel beside it
-                keeps the full height of the row and so runs on past the bar
-                (the bundle's `panelH = h + 76`). Hung below the whole row
-                instead, it would span both panes and pin the panel short.
+            {/* Composer — floating OVER the conversation, inside the chat
+                column. Being in the column is what makes it travel: opening a
+                connected app narrows the column to flex .85 and the bar moves
+                left with it, while the app panel beside it keeps the full
+                height of the row.
+
+                `pointer-events-none` on the layer, `auto` on the bar itself:
+                the strip either side of a narrowed bar must not swallow
+                clicks meant for the messages behind it.
 
                 An overlay conversation is driven by the dashboard's own
                 composer, handed down as a node — mounting a second field here
                 would stack two inputs and make typing ambiguous. */}
-            {isOverlay ? (
-              composer ? (
-                <div className="mt-[22px] shrink-0">{composer}</div>
-              ) : null
-            ) : (
-              <div className="mt-[22px] shrink-0">
-                <WorkspaceComposer
-                  className="max-w-none"
-                  onSubmit={onSend}
-                  placeholder={`Message ${agent?.name ?? "your agent"} …`}
-                  testId="terminal-composer"
-                  tools={CHAT_COMPOSER_TOOLS}
-                />
+            {isOverlay && !composer ? null : (
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-4 z-40 px-4"
+                data-testid="terminal-composer-layer"
+              >
+                <div
+                  className={cn(
+                    FLOATING_COMPOSER_WIDTH_CLASS,
+                    "pointer-events-auto",
+                  )}
+                >
+                  {isOverlay ? (
+                    composer
+                  ) : (
+                    <WorkspaceComposer
+                      onSubmit={onSend}
+                      placeholder={`Message ${agent?.name ?? "your agent"} …`}
+                      testId="terminal-composer"
+                      tools={CHAT_COMPOSER_TOOLS}
+                    />
+                  )}
+                </div>
               </div>
             )}
           </div>

@@ -115,10 +115,13 @@ export function derive(
       continue;
     }
 
-    for (let i = 0; i < members.length; i += 1) {
+    // `entries()` yields a defined `a`, so only the inner index needs a guard.
+    // Both were non-null assertions; the loop bounds make them unreachable,
+    // but `slice()`-ing the tail instead would allocate on every outer step.
+    for (const [i, a] of members.entries()) {
       for (let j = i + 1; j < members.length; j += 1) {
-        const a = members[i]!;
-        const b = members[j]!;
+        const b = members[j];
+        if (b === undefined) continue;
         direct.push({ a, b, facetType: type, value, confidence: 1 });
         const key = pairKey(a, b);
         sharedCount.set(key, (sharedCount.get(key) ?? 0) + 1);

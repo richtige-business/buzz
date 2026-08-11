@@ -72,7 +72,9 @@ test("a destination name that no longer matches any root folder's title still re
   // title-matching walk would have failed here. The real ancestor chain
   // still lets this resolve correctly, just as an unpromoted root folder.
   const client = fakeClient(
-    new Map([[null, [entry({ id: 10, kind: "brain", title: "Something Else" })]]]),
+    new Map([
+      [null, [entry({ id: 10, kind: "brain", title: "Something Else" })]],
+    ]),
     new Map([[42, [10]]]),
   );
   const path = await resolveGraphNodeVaultPath(client, [navItem("agents")], 42);

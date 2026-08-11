@@ -76,9 +76,22 @@ header carries:
 
 `ChatHeader` is no longer mounted in Spaces.
 
-The composer floats below the window, detached, using Buzz's real
+The composer floats **over** the conversation, using Buzz's real
 `MessageComposer` — not the dashboard's fixture `WorkspaceComposer`. Drafts,
 attachments, mentions and auto-send keep working; only the chrome is new.
+
+> **Revised 2026-08-10.** This section first specified a *card* window with the
+> composer detached *below* it. Both are reversed:
+>
+> - the conversation is flat on the workspace background — no border, no
+>   shadow, no rounded card. A card inside Buzz's own chrome read as a second
+>   frame around content that was already framed;
+> - the bar rides over the conversation, capped at `max-w-2xl` and centred, so
+>   it matches the dashboard composer's proportions.
+>
+> The composer component itself is unchanged — still `MessageComposer`, so
+> drafts, attachments and mentions survive. Only its position and width move.
+> Shared values live in `features/workspace/ui/conversationFrame.ts`.
 
 ### 3. Agent work in the flow
 

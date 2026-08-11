@@ -1,12 +1,23 @@
 import type { Channel } from "@/shared/api/types";
 
-/** True only for the private two-member surface shown under Home. */
+/**
+ * True for the private you-and-your-agent surface shown under Home.
+ *
+ * The member bound is `< 3`, not `=== 2`, so it is the exact complement of
+ * `shouldPromotePersonalAgentConversation`. Requiring exactly two left a gap:
+ * a chat is created first and the agent attached a moment later, so between
+ * those two steps the channel has one member and satisfied neither rule. This
+ * one predicate drives both surfaces — `WorkspaceSidebarNav`'s Recent chats
+ * and `AppShell`'s channel list, which excludes what Recent chats owns — so a
+ * channel falling through the gap vanished from Home *and* surfaced under
+ * Channels in Spaces at the same time.
+ */
 export function isPersonalAgentConversation(channel: Channel): boolean {
   return (
     channel.conversationKind === "personal_agent" &&
     channel.channelType === "stream" &&
     channel.visibility === "private" &&
-    channel.memberCount === 2 &&
+    channel.memberCount < 3 &&
     channel.archivedAt === null
   );
 }

@@ -248,33 +248,56 @@ test("03b — the workspace sidebar sits on Buzz's own row edges", async ({
   expect(new Set(labels).size).toBe(1);
 });
 
-test("03c — a Spaces conversation floats its composer below the window", async ({
+test("03c — a Spaces conversation floats its composer over the panel", async ({
   page,
 }) => {
   await gotoChannel(page, GENERAL_CHANNEL_ID);
   await expect(page.getByTestId("message-composer")).toBeVisible();
 
-  // As on Home: two separate floating objects, the bar clear of the window's
-  // bottom border and exactly as wide as it.
+  // As on Home: the conversation is flat on the background and the bar rides
+  // over it — narrower than the panel and centred, so it reads as a control
+  // rather than a footer. This replaces the earlier "detached below the
+  // window" arrangement, where the bar sat under a bordered card.
   const layout = await page.evaluate(() => {
     const rect = (selector: string) =>
       document.querySelector(selector)?.getBoundingClientRect() ?? null;
-    const windowRect = rect('[data-testid="workspace-conversation-window"]');
+    const panel = rect('[data-testid="workspace-conversation-window"]');
     const composer = rect('[data-testid="message-composer"]');
-    if (!windowRect || !composer) return null;
+    if (!panel || !composer) return null;
     return {
-      gap: Math.round(composer.top - windowRect.bottom),
-      leftDelta: Math.abs(composer.left - windowRect.left),
-      rightDelta: Math.abs(composer.right - windowRect.right),
+      // Positive means the bar's top edge is above the panel's bottom edge,
+      // i.e. it overlaps the conversation rather than sitting below it.
+      overlap: Math.round(panel.bottom - composer.top),
+      panelWidth: Math.round(panel.width),
+      composerWidth: Math.round(composer.width),
+      leftInset: Math.round(composer.left - panel.left),
+      rightInset: Math.round(panel.right - composer.right),
     };
   });
   expect(layout).not.toBeNull();
-  // Detached, not merely inset: a composer still inside the window reports a
-  // negative gap.
-  expect(layout?.gap).toBeGreaterThan(8);
-  // Flush with the window on both sides, allowing for its 1px border.
-  expect(layout?.leftDelta).toBeLessThanOrEqual(2);
-  expect(layout?.rightDelta).toBeLessThanOrEqual(2);
+  // Floating over, not parked below.
+  expect(layout?.overlap).toBeGreaterThan(8);
+  // Narrower than the panel it rides on.
+  expect(layout?.composerWidth).toBeLessThan(layout?.panelWidth ?? 0);
+  // Centred: the two insets match, allowing a rounding pixel either way.
+  expect(
+    Math.abs((layout?.leftInset ?? 0) - (layout?.rightInset ?? 0)),
+  ).toBeLessThanOrEqual(2);
+});
+
+test("03d — the conversation panel is flat, not a card", async ({ page }) => {
+  await gotoChannel(page, GENERAL_CHANNEL_ID);
+  const panel = page.getByTestId("workspace-conversation-window");
+  await expect(panel).toBeVisible();
+
+  // The card chrome (border + drop shadow) is what made the conversation read
+  // as a second frame inside Buzz's own. It must stay gone.
+  const chrome = await panel.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { borderWidth: style.borderTopWidth, boxShadow: style.boxShadow };
+  });
+  expect(chrome.borderWidth).toBe("0px");
+  expect(chrome.boxShadow === "none" || chrome.boxShadow === "").toBe(true);
 });
 
 test("04 — both dashboards add insight cards through the widget picker", async ({

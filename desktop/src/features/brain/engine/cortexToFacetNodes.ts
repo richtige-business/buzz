@@ -88,16 +88,10 @@ export function cortexToFacetNodes(files: readonly CortexFile[]): Node[] {
     const title = FIRST_HEADING.exec(body)?.[1]?.trim() || basename;
 
     const facets = [
-      facet("topic", asList(front["tags"])),
+      facet("topic", asList(front.tags)),
       facet("entity", [basename, ...wikilinkTargets(body)]),
-      facet("time", [
-        ...asList(front["created"]),
-        ...asList(front["last_updated"]),
-      ]),
-      facet("source", [
-        ...asList(front["raw_source"]),
-        ...asList(front["sources"]),
-      ]),
+      facet("time", [...asList(front.created), ...asList(front.last_updated)]),
+      facet("source", [...asList(front.raw_source), ...asList(front.sources)]),
     ].filter((f): f is Facet => f !== null);
 
     nodes.push({ id, kind: kindFromPath(file.path), title, body, facets });

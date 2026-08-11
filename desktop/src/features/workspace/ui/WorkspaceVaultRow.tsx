@@ -69,15 +69,26 @@ export function WorkspaceVaultRow({
   return (
     <SidebarMenuItem data-testid={`workspace-vault-row-${path}`}>
       <SidebarMenuButton asChild isActive={active}>
+        {/* biome-ignore lint/a11y/useSemanticElements: a real <button> would nest the arrow button inside it, which is invalid HTML; Buzz's sibling-action slot (SidebarMenuAction) pins to the right, but the arrow has to sit left inside the indent. */}
         <div
           data-testid={labelTestId ?? `workspace-vault-label-${path}`}
           onClick={onSelect}
+          // The row cannot be a real `<button>` — it contains the arrow
+          // button, and buttons do not nest — so it carries the role and the
+          // keyboard contract by hand: Enter and Space activate it, exactly as
+          // a button would, and it takes tab focus like one.
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            // Space would otherwise scroll the sidebar.
+            event.preventDefault();
+            onSelect();
+          }}
+          role="button"
+          tabIndex={0}
           // Depth 0 keeps the button's own p-2 untouched — that's the edge
           // that has to match Buzz's rows pixel for pixel. Nested entries add
           // indentation on top of it; the base inset never moves.
-          style={
-            depth > 0 ? { paddingLeft: `${8 + depth * 12}px` } : undefined
-          }
+          style={depth > 0 ? { paddingLeft: `${8 + depth * 12}px` } : undefined}
         >
           {arrow.visible ? (
             <button

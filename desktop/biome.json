@@ -5,7 +5,7 @@
       "**",
       "!public/brain-model.json",
       "!public/big-brain-model.json",
-      "!public/draco/**"
+      "!public/draco"
     ]
   }
 }

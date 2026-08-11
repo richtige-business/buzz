@@ -315,6 +315,25 @@ pub async fn get_channels(state: State<'_, AppState>) -> Result<Vec<ChannelInfo>
         channels.retain(|c| c.channel_type != "dm" || !hidden_dms.contains(&c.id));
     }
 
+    // TEMPORARY DIAGNOSTIC — remove once the personal-chat routing is settled.
+    // Prints the exact five inputs `isPersonalAgentConversation` decides on, so
+    // the classification can be read off the real relay data instead of
+    // inferred from the code.
+    #[cfg(debug_assertions)]
+    {
+        for c in &channels {
+            eprintln!(
+                "buzz-desktop: CHANNEL-DIAG name={:?} kind={:?} type={:?} vis={:?} members={:?} archived={:?}",
+                c.name,
+                c.conversation_kind,
+                c.channel_type,
+                c.visibility,
+                c.member_count,
+                c.archived_at,
+            );
+        }
+    }
+
     #[cfg(debug_assertions)]
     {
         let total = _profile_start.elapsed();
@@ -553,6 +572,13 @@ pub async fn create_channel(
     conversation_kind: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ChannelInfo, String> {
+    // TEMPORARY DIAGNOSTIC — remove with the CHANNEL-DIAG block below.
+    // Splits "the frontend never sent it" from "the relay dropped it".
+    #[cfg(debug_assertions)]
+    eprintln!(
+        "buzz-desktop: CREATE-DIAG name={name:?} type={channel_type:?} vis={visibility:?} conversation_kind={conversation_kind:?}"
+    );
+
     let channel_uuid = uuid::Uuid::new_v4();
 
     let vis = match visibility.as_str() {

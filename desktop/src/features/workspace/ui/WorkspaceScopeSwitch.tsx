@@ -1,4 +1,5 @@
-import type * as React from "react";
+import * as React from "react";
+import { useNavigate } from "@tanstack/react-router";
 
 import { cn } from "@/shared/lib/cn";
 import {
@@ -68,6 +69,12 @@ export function WorkspaceScopeSwitch() {
  * Renders the scope-aware resource navigation, then either Home's single
  * "Recent chats" section or — in Spaces — Councils followed by Buzz's own
  * channel, DM and community sections (passed through as `children`).
+ *
+ * `onNewChat` is Buzz's native new-message action (its DM picker). Spaces still
+ * wants it, but Home must not: a personal agent chat is started by writing in
+ * the dashboard composer, not by picking a person. Home therefore ends the
+ * current conversation and returns to the dashboard, where the composer is the
+ * one entry point.
  */
 export function WorkspaceSidebarBody({
   children,
@@ -77,6 +84,12 @@ export function WorkspaceSidebarBody({
   onNewChat: () => void;
 }) {
   const shell = useOptionalWorkspaceShell();
+  const navigate = useNavigate();
+
+  const startNewPersonalChat = React.useCallback(() => {
+    shell?.endChat();
+    void navigate({ to: "/" });
+  }, [navigate, shell]);
 
   if (!shell) {
     return <SidebarBodyLayout>{children}</SidebarBodyLayout>;
@@ -86,7 +99,7 @@ export function WorkspaceSidebarBody({
     <SidebarBodyLayout>
       <WorkspaceSidebarNav />
       {shell.area === "home" ? (
-        <WorkspaceRecentChats onNewChat={onNewChat} />
+        <WorkspaceRecentChats onNewChat={startNewPersonalChat} />
       ) : (
         <>
           <WorkspaceCouncilsSection onOpenCouncil={onNewChat} />

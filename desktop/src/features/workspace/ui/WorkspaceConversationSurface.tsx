@@ -5,6 +5,10 @@ import { useOptionalWorkspaceShell } from "@/features/workspace/model/WorkspaceS
 import { WorkspaceAppPanel } from "@/features/workspace/ui/WorkspaceAppPanel";
 import { WorkspaceCanvas } from "@/features/workspace/ui/WorkspaceCanvas";
 import { WorkspaceSurfaceBars } from "@/features/workspace/ui/WorkspaceSurfaceBars";
+import {
+  CONVERSATION_PANEL_CLASS,
+  FLOATING_COMPOSER_INSET,
+} from "@/features/workspace/ui/conversationFrame";
 
 /**
  * Wraps a conversation with its workspace surfaces.
@@ -56,45 +60,26 @@ export function WorkspaceConversationSurface({
   );
 }
 
-/** Air between the window's bottom edge and the composer, as on Home. */
-const COMPOSER_GAP = 22;
-
 /**
- * Buzz's conversation in a workspace window, with its composer floating free
- * below that window rather than sitting inside it.
+ * Buzz's conversation, flat on the workspace background, with its composer
+ * floating over it.
  *
- * Buzz's conversation renders inside the window unchanged — its own header
- * becomes the window header, because `ChannelScreen` renders that header within
- * these children.
+ * Buzz's conversation renders inside unchanged — its own header becomes the
+ * frame header, because `ChannelScreen` renders that header within these
+ * children.
  *
- * On Home the conversation and the composer are two separate floating objects.
- * In Spaces the composer is rendered by `ChannelPane` *inside* the message
- * section, so wrapping that section in a window boxed the two together and the
- * bar read as part of the panel rather than as its own control.
+ * `ChannelPane`'s composer overlay is already `absolute inset-x-0 bottom-0`
+ * with its own gradient and solid masks, so it floats over the message list on
+ * its own. This wrapper used to work against that: it pushed the bar out below
+ * the window with a negative `bottom`, added a spacer to land on, and switched
+ * off `overflow` on every wrapper in between so it could escape. That is all
+ * gone. What remains is to narrow the bar and centre it, so it reads as a
+ * control rather than a full-bleed footer.
  *
- * Rather than restructure `ChannelPane` — which owns drafts, editing, media and
- * agent wiring, and is shared by every Buzz conversation — the composer is let
- * out of the window where it stands:
- *
- * - the window sits above a spacer as tall as the composer plus the gap, so
- *   there is somewhere below it for the composer to land;
- * - the composer overlay's `bottom: 0` becomes `bottom: -(height + gap)`, which
- *   puts its bottom edge on the column's bottom edge and its top edge one gap
- *   below the window;
- * - every wrapper between the two stops clipping, so it can actually get there.
- *
- * The overlay keeps `position: absolute` against `channel-drop-zone`. Making
- * the drop zone `static` instead — so the overlay resolved against this column
- * directly — looked equivalent but broke the sticky day dividers and the shared
- * header backdrop, which are positioned against the drop zone as well.
- *
- * Only the overlay escapes: the message list scrolls in its own container, so
- * nothing else leaks into the gap. The overlay's own gradient and solid masks
- * paint `bg-background` — the same fill as the surface below the window — so
- * they stay invisible out there.
- *
- * The gap is measured rather than fixed because the composer grows with
- * attachments, edit banners and multi-line drafts.
+ * The composer's height is still measured — the message list needs that much
+ * clear space beneath its last row, or the bar covers it. Measured rather than
+ * fixed because the composer grows with attachments, edit banners and
+ * multi-line drafts, and disappears entirely on read-only channels.
  */
 function ConversationWindow({ children }: { children: React.ReactNode }) {
   const columnRef = React.useRef<HTMLDivElement | null>(null);
@@ -142,51 +127,40 @@ function ConversationWindow({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const detached = composerHeight > 0;
-
   return (
     <div
       className={cn(
         "relative flex min-h-0 min-w-0 flex-1 flex-col",
-        detached && [
-          // Every wrapper that contains the drop zone clips its overflow; the
-          // `:has()` selector reaches all of them at once, whatever depth
-          // ChannelScreen nests them at, without naming a fragile chain.
-          "[&_[data-testid=channel-drop-zone]]:overflow-visible",
-          "[&_div:has([data-testid=channel-drop-zone])]:overflow-visible",
-          "[&_[data-testid=channel-composer-overlay]]:bottom-(--workspace-composer-drop)",
-          // The overlay carries a 20px gutter that used to inset the bar from
-          // the window's inner edge. Now that it stands on its own below the
-          // window, that gutter would leave it narrower than the panel above
-          // it, so it is cancelled and the two line up.
-          "[&_[data-testid=channel-composer-overlay]]:-inset-x-5",
-        ],
+        // Narrow and centre the bar. The overlay's own `inset-x-0` would run
+        // it edge to edge; `max-w-2xl` plus auto margins is what the dashboard
+        // composer does at its default width, and matching it is the point.
+        //
+        // Spelled out rather than composed from the shared constant: Tailwind
+        // scans for literal class strings, so a name assembled at runtime is
+        // never generated. `FLOATING_COMPOSER_WIDTH_CLASS` carries the same
+        // three utilities for the callers that can apply them directly.
+        "[&_[data-testid=channel-composer-overlay]]:bottom-4",
+        "[&_[data-testid=channel-composer-overlay]]:mx-auto",
+        "[&_[data-testid=channel-composer-overlay]]:w-full",
+        "[&_[data-testid=channel-composer-overlay]]:max-w-2xl",
+        // The last message needs room to clear the floating bar.
+        "[&_[data-testid=channel-drop-zone]]:pb-(--workspace-composer-clearance)",
       )}
       ref={columnRef}
       style={
         {
-          "--workspace-composer-drop": `-${composerHeight + COMPOSER_GAP}px`,
+          "--workspace-composer-clearance": `${
+            composerHeight > 0 ? composerHeight + FLOATING_COMPOSER_INSET : 0
+          }px`,
         } as React.CSSProperties
       }
     >
-      {/* The window keeps clipping its own children so the rounded corners hold;
-          the composer is out of it by the time it needs to clear this edge. */}
       <section
-        className={cn(
-          "flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-background shadow-2xl",
-          detached ? "overflow-visible" : "overflow-hidden",
-        )}
+        className={cn(CONVERSATION_PANEL_CLASS, "overflow-hidden")}
         data-testid="workspace-conversation-window"
       >
         {children}
       </section>
-      {detached ? (
-        <div
-          aria-hidden
-          className="shrink-0"
-          style={{ height: composerHeight + COMPOSER_GAP }}
-        />
-      ) : null}
     </div>
   );
 }

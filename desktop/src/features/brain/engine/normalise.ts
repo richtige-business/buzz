@@ -42,7 +42,11 @@ function stripHonorifics(slug: string): string {
   let start = 0;
   // Names may carry several ("prof-dr-x"). Never strip everything — a lone
   // honorific-looking token is more likely a real value than a title.
-  while (start < parts.length - 1 && HONORIFICS.has(parts[start]!)) start += 1;
+  // `?? ""` rather than a non-null assertion: the bound already guarantees a
+  // token, and the empty string is never an honorific, so the fallback cannot
+  // change the outcome.
+  while (start < parts.length - 1 && HONORIFICS.has(parts[start] ?? ""))
+    start += 1;
   return parts.slice(start).join("-");
 }
 
@@ -54,8 +58,11 @@ function stripHonorifics(slug: string): string {
 function normaliseTime(raw: string): string {
   const trimmed = raw.trim();
 
-  const iso = ISO_DATE_PREFIX.exec(trimmed);
-  if (iso) return iso[1]!;
+  // Destructured rather than asserted: the capture group is not optional, so
+  // a match always carries it, but that is not something the type system can
+  // see from the pattern.
+  const [, isoDate] = ISO_DATE_PREFIX.exec(trimmed) ?? [];
+  if (isoDate) return isoDate;
 
   const parsed = new Date(trimmed);
   if (!Number.isNaN(parsed.getTime())) {

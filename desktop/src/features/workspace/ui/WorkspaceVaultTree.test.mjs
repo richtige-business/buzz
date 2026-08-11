@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { flattenVaultTree, matchTopLevelFolder } from "./WorkspaceVaultTree.tsx";
+import {
+  flattenVaultTree,
+  matchTopLevelFolder,
+} from "./WorkspaceVaultTree.tsx";
 import { initialVaultTree, toggleNode } from "../model/vaultTreeState.ts";
 
 function entry(overrides) {
@@ -27,10 +30,12 @@ function navItem(overrides) {
 }
 
 function loadedCache(entries) {
-  return new Map(Object.entries(entries).map(([path, list]) => [
-    path,
-    { status: "loaded", entries: list },
-  ]));
+  return new Map(
+    Object.entries(entries).map(([path, list]) => [
+      path,
+      { status: "loaded", entries: list },
+    ]),
+  );
 }
 
 test("matches a top-level folder by title, case-insensitively", () => {
@@ -74,15 +79,20 @@ test("collapsed nav items produce exactly one row each, no children", () => {
   const rows = flattenVaultTree(
     items,
     initialVaultTree(),
-    loadedCache({ "": [entry({ id: 1000, kind: "brain", title: "Products" })] }),
+    loadedCache({
+      "": [entry({ id: 1000, kind: "brain", title: "Products" })],
+    }),
     "/",
   );
   assert.equal(rows.length, 2);
-  assert.deepEqual(rows.map((row) => row.depth), [0, 0]);
-  assert.deepEqual(rows.map((row) => row.navItem?.testId), [
-    "workspace-nav-brain",
-    "open-agents-view",
-  ]);
+  assert.deepEqual(
+    rows.map((row) => row.depth),
+    [0, 0],
+  );
+  assert.deepEqual(
+    rows.map((row) => row.navItem?.testId),
+    ["workspace-nav-brain", "open-agents-view"],
+  );
 });
 
 test("a vault node without loaded children still renders, arrow visible, no descendants", () => {
@@ -112,14 +122,14 @@ test("an errored fetch leaves the row intact and still contributes no children",
 
 test("expanding a loaded vault node flattens its children at depth 1", () => {
   const items = [navItem({})];
-  const brain = entry({ id: 1000, kind: "brain", title: "Products", childCount: 2 });
+  const brain = entry({
+    id: 1000,
+    kind: "brain",
+    title: "Products",
+    childCount: 2,
+  });
   const tree = toggleNode(initialVaultTree(), "");
-  const rows = flattenVaultTree(
-    items,
-    tree,
-    loadedCache({ "": [brain] }),
-    "/",
-  );
+  const rows = flattenVaultTree(items, tree, loadedCache({ "": [brain] }), "/");
   assert.equal(rows.length, 2);
   assert.equal(rows[1].depth, 1);
   assert.equal(rows[1].entry?.id, 1000);

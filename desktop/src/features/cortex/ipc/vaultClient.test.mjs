@@ -103,7 +103,11 @@ test("graphNodes camel-cases node identity, tags and resolved links", async () =
         title: "Spec",
         tags: ["alpha"],
         links: [
-          { to_doc: 9, to_rel_path: "agents/researcher.md", to_title: "Researcher" },
+          {
+            to_doc: 9,
+            to_rel_path: "agents/researcher.md",
+            to_title: "Researcher",
+          },
         ],
       },
       {
@@ -126,7 +130,9 @@ test("graphNodes camel-cases node identity, tags and resolved links", async () =
       relPath: "brains/products-brain/spec.md",
       title: "Spec",
       tags: ["alpha"],
-      links: [{ toDoc: 9, toRelPath: "agents/researcher.md", toTitle: "Researcher" }],
+      links: [
+        { toDoc: 9, toRelPath: "agents/researcher.md", toTitle: "Researcher" },
+      ],
     },
     {
       docId: 9,
