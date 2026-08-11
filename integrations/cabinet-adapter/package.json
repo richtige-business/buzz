@@ -1,0 +1,25 @@
+{
+  "name": "@dein-agent/cabinet-adapter",
+  "version": "0.1.0",
+  "description": "Cabinet AgentExecutionAdapter plugin for the dein agent Python core (JSON-RPC over stdio).",
+  "type": "module",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "pretest": "tsc -p tsconfig.test.json",
+    "test": "node --test dist-test/test/*.js",
+    "integration": "node scripts/integration-run.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "@types/node": "^22.10.5"
+  }
+}
