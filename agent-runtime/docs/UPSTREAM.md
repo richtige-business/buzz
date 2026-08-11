@@ -1,5 +1,17 @@
 # Merging from upstream
 
+> **Note (since this code moved into `buzz/agent-runtime/`):** the procedure
+> below was written when this fork lived in its own standalone repository
+> (`richtige-business/dein-agent`) with its own `upstream` remote and did its
+> own `git merge upstream/main`. That standalone repo is now the curation
+> workspace: pull upstream there, merge, re-trim, re-verify, then re-import
+> the result into `buzz/agent-runtime/` via `git subtree`. Nothing in the
+> `buzz` repository itself tracks upstream automatically, and updates here
+> are hand-ported and curated, not auto-merged — see
+> `agent-runtime/README.md` for the current top-level picture. The mechanics
+> below (the narrow rebrand strategy, `scripts/rebrand.sh`) are still exactly
+> how a curated update is produced in the standalone repo.
+
 This repository is a fork of [nousresearch/hermes-agent](https://github.com/nousresearch/hermes-agent),
 white-labeled as "dein agent" via `scripts/rebrand.sh`. The fork strategy is
 deliberately narrow (see that script's header comment and
