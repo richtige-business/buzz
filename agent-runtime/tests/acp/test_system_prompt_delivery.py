@@ -48,6 +48,7 @@ the moment either half breaks.
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import MagicMock
 
 import pytest
@@ -253,9 +254,13 @@ class TestSystemPromptDeliveryEndToEnd:
         prompt_text = "This must not silently vanish."
 
         # Disable exactly the mechanism this test suite locks in place.
-        monkeypatch.setattr(
-            agent, "_pop_pending_system_prompt", lambda _cwd: None
-        )
+        # ``_pop_pending_system_prompt`` is ``async def`` in production
+        # (see fix-round-1 / the same-cwd concurrency lock below), so the
+        # replacement must be awaitable too.
+        async def _disabled_pop(_cwd):
+            return None
+
+        monkeypatch.setattr(agent, "_pop_pending_system_prompt", _disabled_pop)
 
         agent.observe_raw_message(
             StreamEvent(
@@ -273,3 +278,130 @@ class TestSystemPromptDeliveryEndToEnd:
         # file are the ones that must stay green in real, unmonkeypatched
         # code.
         assert state.agent.ephemeral_system_prompt != prompt_text
+
+
+class TestSameCwdConcurrencyDoesNotCrossWire:
+    """Fix-round-1, IMPORTANT finding 1 (task-6-review.md).
+
+    ``observe_raw_message`` always sees ``session/new`` requests in true
+    arrival order (synchronous, in ``Connection._receive_loop``, strictly
+    before dispatch). But the vendored ACP router dispatches every incoming
+    request as an independent fire-and-forget ``asyncio.Task``
+    (``acp/task/dispatcher.py::_dispatch_request``) — there is no ordering
+    guarantee across two such tasks once any ``await`` is involved. Two
+    ``session/new`` calls for the SAME ``cwd`` are a realistic case in a
+    multi-agent workspace (a Buzz retry, a resume+create race, two agents
+    sharing a home), not an exotic one.
+
+    The original (fix-round-0) implementation correlated purely by
+    "whichever ``new_session()`` call happens to run its pop statement
+    first" — correct only by the accident that ``_pop_pending_system_prompt``
+    was the very first synchronous statement, with zero ``await`` before it.
+    Insert any ``await`` before that line (an auth check, a semaphore, a
+    session-limit backpressure wait — all plausible future additions) and
+    two concurrent ``session/new`` calls on the same ``cwd`` can hand
+    session A the prompt meant for session B: a correctness *and*
+    confidentiality bug (one customer's agent silently adopting another's
+    instructions), and one that would stay invisible to
+    ``test_captured_prompts_are_consumed_fifo_per_cwd_not_leaked_cross_session``
+    above, which only ever exercises two DIFFERENT cwds concurrently.
+
+    The fix: ``new_session`` now holds a per-cwd ``asyncio.Lock`` across the
+    entire "pop the queued prompt for this cwd, then create the session"
+    critical section (see ``HermesACPAgent._get_cwd_session_new_lock`` /
+    ``_pop_pending_system_prompt``), making the pairing atomic by
+    construction rather than by statement-order luck — correct regardless
+    of what awaits get added around it later.
+
+    This test simulates exactly the "await inserted before the pop"
+    scenario by wrapping ``_pop_pending_system_prompt`` so the FIRST call to
+    reach it pauses (on a controllable ``asyncio.Event``) after having been
+    entered, and only resumes once the SECOND concurrent ``new_session``
+    call for the same cwd has had a real chance to run. Run against the
+    pre-fix implementation (no lock), this reliably reproduces cross-wiring
+    every time — it is not a flaky race, the interleaving is forced
+    deterministically. Run against the fixed implementation, the second
+    call blocks on the lock and cannot even attempt its own pop until the
+    first call's critical section (pop + create_session) has completed.
+    """
+
+    @pytest.mark.asyncio
+    async def test_concurrent_session_new_on_same_cwd_do_not_cross_wire(
+        self, agent, monkeypatch
+    ):
+        cwd = "/tmp/buzz-agent-home-same-cwd-race"
+        prompt_a = "Session A's prompt: you are Agent A."
+        prompt_b = "Session B's prompt: you are Agent B."
+
+        # Arrival order matters: A observed strictly before B, matching a
+        # real receive loop.
+        agent.observe_raw_message(
+            StreamEvent(
+                direction=StreamDirection.INCOMING,
+                message=_session_new_wire_message(cwd, prompt_a),
+            )
+        )
+        agent.observe_raw_message(
+            StreamEvent(
+                direction=StreamDirection.INCOMING,
+                message=_session_new_wire_message(cwd, prompt_b),
+            )
+        )
+
+        first_call_entered_pop = asyncio.Event()
+        second_call_attempted = asyncio.Event()
+        release_first_call = asyncio.Event()
+
+        real_pop = HermesACPAgent._pop_pending_system_prompt
+        entries: list[int] = []
+
+        async def instrumented_pop(self_, target_cwd):
+            entries.append(1)
+            if len(entries) == 1:
+                # Simulate "a future await inserted before the pop" — pause
+                # here, still logically mid-critical-section, and give the
+                # second concurrent new_session() call a real chance to run
+                # (and, under the fixed implementation, to block on the
+                # per-cwd lock) before we resume and actually pop.
+                first_call_entered_pop.set()
+                await release_first_call.wait()
+            return await real_pop(self_, target_cwd)
+
+        monkeypatch.setattr(HermesACPAgent, "_pop_pending_system_prompt", instrumented_pop)
+
+        async def call_a():
+            return await agent.new_session(cwd=cwd)
+
+        async def call_b():
+            await first_call_entered_pop.wait()
+            # Signal our attempt BEFORE calling new_session — under the
+            # fixed (locked) implementation this call will immediately
+            # block on the lock and never even reach instrumented_pop
+            # until call_a releases it, so the signal cannot depend on
+            # reaching the pop (that would deadlock against the correct,
+            # locked implementation).
+            second_call_attempted.set()
+            return await agent.new_session(cwd=cwd)
+
+        async def releaser():
+            await second_call_attempted.wait()
+            # Yield once so call_b's own attempt to enter new_session()
+            # (and, under the fix, its lock-acquire attempt) actually runs
+            # before we let call_a resume and complete its critical
+            # section.
+            await asyncio.sleep(0)
+            release_first_call.set()
+
+        resp_a, resp_b, _ = await asyncio.gather(call_a(), call_b(), releaser())
+
+        state_a = agent.session_manager.get_session(resp_a.session_id)
+        state_b = agent.session_manager.get_session(resp_b.session_id)
+
+        assert state_a.agent.ephemeral_system_prompt == prompt_a, (
+            "Session A received the wrong prompt — cross-wired with B. "
+            f"got={state_a.agent.ephemeral_system_prompt!r}"
+        )
+        assert state_b.agent.ephemeral_system_prompt == prompt_b, (
+            "Session B received the wrong prompt — cross-wired with A. "
+            f"got={state_b.agent.ephemeral_system_prompt!r}"
+        )

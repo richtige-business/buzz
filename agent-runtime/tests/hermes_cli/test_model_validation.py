@@ -55,6 +55,57 @@ class TestParseModelInput:
         assert provider == "openrouter"
         assert model == "anthropic/claude-sonnet-4.5"
 
+    def test_plain_provider_colon_model_no_extra_colon(self):
+        """Baseline: a normal, unambiguous provider:model string."""
+        provider, model = parse_model_input(
+            "openrouter:anthropic/claude-sonnet-4.5", "custom"
+        )
+        assert provider == "openrouter"
+        assert model == "anthropic/claude-sonnet-4.5"
+
+    def test_bare_model_id_with_embedded_colon_keeps_current_provider(self):
+        """A bare Ollama-style tag (no provider prefix at all) — "llama3.2"
+        is not a recognized provider name, so the whole string stays intact
+        as the model id under whatever provider is already current."""
+        provider, model = parse_model_input("llama3.2:3b", "custom")
+        assert provider == "custom"
+        assert model == "llama3.2:3b"
+
+    def test_custom_provider_with_embedded_colon_model_not_mistaken_for_named_provider(
+        self, monkeypatch
+    ):
+        """Task 6 review finding: with no ``providers:``/``custom_providers:``
+        entries registered, ``custom:llama3.2:3b`` must resolve to
+        provider "custom", model "llama3.2:3b" verbatim — not provider
+        "custom:llama3.2", model "3b" (the bug: every Ollama tag has a
+        colon, so this used to break the *common* case, not an edge case).
+        """
+        with patch("hermes_cli.config.load_config", return_value={}):
+            provider, model = parse_model_input("custom:llama3.2:3b", "openrouter")
+        assert provider == "custom"
+        assert model == "llama3.2:3b"
+
+    def test_custom_provider_with_registered_named_endpoint_still_uses_triple_syntax(
+        self, monkeypatch
+    ):
+        """The legitimate ``custom:<name>:<model>`` triple syntax for a
+        REAL registered named endpoint must keep working."""
+        monkeypatch.setenv("RELAY_KEY", "k")
+        cfg = {
+            "providers": {
+                "relay": {
+                    "name": "Relay",
+                    "base_url": "https://relay.example/v1",
+                    "key_env": "RELAY_KEY",
+                    "default_model": "model-a",
+                }
+            }
+        }
+        with patch("hermes_cli.config.load_config", return_value=cfg):
+            provider, model = parse_model_input("custom:relay:model-a", "openrouter")
+        assert provider == "custom:relay"
+        assert model == "model-a"
+
 
 # -- curated_models_for_provider ---------------------------------------------
 

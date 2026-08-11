@@ -2221,6 +2221,52 @@ def list_available_providers() -> list[dict[str, str]]:
     return result
 
 
+def _is_registered_named_custom_provider(name: str) -> bool:
+    """True iff ``custom:<name>`` is an actually-configured named custom
+    endpoint (a ``providers:`` key or a legacy ``custom_providers:`` entry),
+    not merely a string that happens to precede a second colon.
+
+    This is the disambiguator ``parse_model_input`` needs for the
+    ``custom:<name>:<model>`` triple syntax: without checking real
+    registration, that syntax is indistinguishable from a **plain** custom
+    endpoint whose *own* model id contains a colon — which is the common
+    case, not an edge case, for Ollama tags (``llama3.2:3b``,
+    ``codellama:13b``, ``phi3:mini``, ...). Treating any ``custom:X:Y``
+    input as the triple form regardless of whether ``X`` is registered
+    silently mis-parses every such tag (``custom:llama3.2:3b`` →
+    provider ``custom:llama3.2``, model ``3b`` — a 404 waiting to happen,
+    not a hypothetical).
+    """
+    if not name:
+        return False
+    try:
+        from hermes_cli.config import get_compatible_custom_providers, load_config
+        from hermes_cli.providers import custom_provider_aliases
+    except Exception:
+        return False
+    target = f"custom:{name}".strip().lower()
+    try:
+        entries = get_compatible_custom_providers(load_config())
+    except Exception:
+        return False
+    if not isinstance(entries, list):
+        return False
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        display_name = str(entry.get("name") or "").strip()
+        provider_key = str(entry.get("provider_key") or "").strip()
+        if not display_name and not provider_key:
+            continue
+        try:
+            aliases = {a.lower() for a in custom_provider_aliases(display_name, provider_key)}
+        except Exception:
+            continue
+        if target in aliases:
+            return True
+    return False
+
+
 def parse_model_input(raw: str, current_provider: str) -> tuple[str, str]:
     """Parse ``/model`` input into ``(provider, model)``.
 
@@ -2230,10 +2276,15 @@ def parse_model_input(raw: str, current_provider: str) -> tuple[str, str]:
         nous:hermes-3                           →  ("nous", "hermes-3")
         anthropic/claude-sonnet-4.5             →  (current_provider, "anthropic/claude-sonnet-4.5")
         gpt-5.4                                 →  (current_provider, "gpt-5.4")
+        custom:llama3.2:3b                      →  ("custom", "llama3.2:3b")   [unregistered "llama3.2"]
+        custom:relay:model-a                    →  ("custom:relay", "model-a") [registered "relay" endpoint]
 
     The colon is only treated as a provider delimiter if the left side is a
     recognized provider name or alias.  This avoids misinterpreting model names
     that happen to contain colons (e.g. ``anthropic/claude-3.5-sonnet:beta``).
+    The provider prefix is split off exactly once — everything after it is
+    the model id, verbatim, INCLUDING any colons it contains — except for
+    the one deliberate exception below.
 
     Returns ``(provider, model)`` where *provider* is either the explicit
     provider from the input or *current_provider* if none was specified.
@@ -2245,13 +2296,21 @@ def parse_model_input(raw: str, current_provider: str) -> tuple[str, str]:
         model_part = stripped[colon + 1:].strip()
         if provider_part and model_part and provider_part in _KNOWN_PROVIDER_NAMES:
             # Support custom:name:model triple syntax for named custom
-            # providers.  ``custom:local:qwen`` → ("custom:local", "qwen").
-            # Single colon ``custom:qwen`` → ("custom", "qwen") as before.
+            # providers.  ``custom:relay:model-a`` → ("custom:relay", "model-a")
+            # — but ONLY when "relay" is an actually-registered named
+            # endpoint. Otherwise the second colon belongs to the model id
+            # itself (Ollama tags, "anthropic/claude-3.5-sonnet:beta", etc.)
+            # and must be left untouched — see
+            # ``_is_registered_named_custom_provider``.
             if provider_part == "custom" and ":" in model_part:
                 second_colon = model_part.find(":")
                 custom_name = model_part[:second_colon].strip()
                 actual_model = model_part[second_colon + 1:].strip()
-                if custom_name and actual_model:
+                if (
+                    custom_name
+                    and actual_model
+                    and _is_registered_named_custom_provider(custom_name)
+                ):
                     return (f"custom:{custom_name}", actual_model)
             return (normalize_provider(provider_part), model_part)
     return (current_provider, stripped)

@@ -667,8 +667,13 @@ class HermesACPAgent(acp.Agent):
         self._conn: Optional[acp.Client] = None
         # Raw (pre-pydantic-validation) ``systemPrompt`` values captured off
         # incoming ``session/new`` JSON-RPC requests, keyed by ``cwd`` —
-        # see ``_observe_raw_message`` / ``_pop_pending_system_prompt``.
+        # see ``observe_raw_message`` / ``_pop_pending_system_prompt``.
         self._pending_system_prompts: dict[str, Deque[str]] = defaultdict(deque)
+        # Per-cwd locks guarding "claim the next queued prompt for this cwd
+        # and apply it" as one atomic step — see ``_get_cwd_session_new_lock``
+        # and ``new_session`` for why this must be structural, not
+        # statement-order luck.
+        self._cwd_session_new_locks: dict[str, asyncio.Lock] = {}
 
     # ---- Connection lifecycle -----------------------------------------------
 
@@ -740,8 +745,38 @@ class HermesACPAgent(acp.Agent):
                     return candidate
         return None
 
-    def _pop_pending_system_prompt(self, cwd: str) -> str | None:
-        """Consume (FIFO) the raw system prompt captured for ``cwd``, if any."""
+    def _get_cwd_session_new_lock(self, cwd: str) -> asyncio.Lock:
+        """Return (creating if needed) the ``asyncio.Lock`` serializing
+        ``session/new`` claim-and-apply for a given ``cwd``.
+
+        Why a lock and not JSON-RPC request-id correlation: the raw request
+        id IS visible to ``observe_raw_message`` (it's right there in the
+        wire frame), but it never survives the trip to ``new_session()`` —
+        the vendored router (``acp/router.py::MessageRouter._make_func``)
+        only forwards *validated* ``NewSessionRequest`` fields plus
+        ``_meta``, and the id lives as a JSON-RPC transport-level sibling of
+        ``params``, stripped off by ``Connection._run_request`` before the
+        handler is ever invoked. There is no supported hook that threads it
+        through without patching the vendored package. A per-cwd lock gets
+        us the property that actually matters — correctness independent of
+        statement order — without needing the id at all: see ``new_session``.
+        """
+        lock = self._cwd_session_new_locks.get(cwd)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._cwd_session_new_locks[cwd] = lock
+        return lock
+
+    async def _pop_pending_system_prompt(self, cwd: str) -> str | None:
+        """Consume (FIFO) the raw system prompt captured for ``cwd``, if any.
+
+        ``async def`` on purpose, even though the body never itself awaits:
+        this is only ever safe to call from inside the lock returned by
+        ``_get_cwd_session_new_lock`` (see ``new_session``), and declaring it
+        async keeps that a real, awaitable call site rather than a plain
+        synchronous one that a future refactor could quietly move outside
+        the lock without anything looking wrong.
+        """
         pending = self._pending_system_prompts.get(cwd)
         if not pending:
             return None
@@ -1257,7 +1292,7 @@ class HermesACPAgent(acp.Agent):
         # which now correctly reflects real behavior on our side (see
         # ``_MAX_SUPPORTED_PROTOCOL_VERSION`` above).
         resolved_protocol_version = (
-            min(protocol_version, _MAX_SUPPORTED_PROTOCOL_VERSION)
+            max(min(protocol_version, _MAX_SUPPORTED_PROTOCOL_VERSION), acp.PROTOCOL_VERSION)
             if isinstance(protocol_version, int)
             else acp.PROTOCOL_VERSION
         )
@@ -1553,8 +1588,22 @@ class HermesACPAgent(acp.Agent):
         mcp_servers: list | None = None,
         **kwargs: Any,
     ) -> NewSessionResponse:
-        system_prompt = self._pop_pending_system_prompt(cwd)
-        state = self.session_manager.create_session(cwd=cwd, system_prompt=system_prompt)
+        # Two ``session/new`` calls for the SAME cwd are a realistic case in
+        # a multi-agent workspace (a Buzz retry, a resume+create race, two
+        # agents sharing a home) — not exotic. observe_raw_message() always
+        # sees them in true arrival order, but the ACP router dispatches
+        # each request as an independent fire-and-forget asyncio.Task
+        # (acp/task/dispatcher.py::_dispatch_request), so nothing guarantees
+        # this method itself runs start-to-finish in that same order once
+        # any await is involved. The lock makes "claim the next queued
+        # prompt for this cwd and apply it" atomic regardless — see
+        # ``_get_cwd_session_new_lock`` for why a lock rather than
+        # request-id correlation, and
+        # tests/acp/test_system_prompt_delivery.py::test_concurrent_session_new_on_same_cwd_do_not_cross_wire
+        # for the regression test.
+        async with self._get_cwd_session_new_lock(cwd):
+            system_prompt = await self._pop_pending_system_prompt(cwd)
+            state = self.session_manager.create_session(cwd=cwd, system_prompt=system_prompt)
         await self._register_session_mcp_servers(state, mcp_servers)
         self._schedule_mcp_late_refresh(state)
         logger.info(

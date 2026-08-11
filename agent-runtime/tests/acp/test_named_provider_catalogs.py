@@ -148,11 +148,50 @@ class TestModelStateIncludesNamedProviders:
         )
         assert "AWS Bedrock Mantle" in (named.description or "")
 
-    def test_selector_choice_id_round_trips_through_parse_model_input(self):
-        """The encoded choice id must resolve back to the named provider."""
+    def test_selector_choice_id_round_trips_through_parse_model_input(self, monkeypatch):
+        """The encoded choice id must resolve back to the named provider.
+
+        ``parse_model_input`` now only takes the ``custom:<name>:<model>``
+        triple-syntax branch when ``<name>`` is an actually-registered named
+        endpoint (see ``hermes_cli.models._is_registered_named_custom_provider``
+        and Task 6 fix-round-1) — so unlike before, this round trip requires
+        a config with "bedrock-mantle" genuinely registered, matching how
+        ``_named_custom_provider_catalogs`` itself would only ever produce
+        this exact choice id when such an entry exists.
+        """
         from hermes_cli.models import parse_model_input
 
+        monkeypatch.setenv("SOME_KEY", "k")
+        cfg = _cfg(
+            providers={
+                "bedrock-mantle": {
+                    "name": "Bedrock Mantle",
+                    "base_url": MANTLE_URL,
+                    "key_env": "SOME_KEY",
+                    "default_model": "openai.gpt-5.5",
+                }
+            }
+        )
         choice_id = "custom:bedrock-mantle:openai.gpt-5.5"
-        provider, model = parse_model_input(choice_id, "bedrock")
+        with patch("hermes_cli.config.load_config", return_value=cfg):
+            provider, model = parse_model_input(choice_id, "bedrock")
         assert provider == "custom:bedrock-mantle"
         assert model == "openai.gpt-5.5"
+
+    def test_unregistered_custom_colon_model_is_not_mistaken_for_named_provider(
+        self, monkeypatch
+    ):
+        """The Task 6 review's core finding: an Ollama-style tag under the
+        bare "custom" provider (no ``providers:``/``custom_providers:``
+        entries registered at all) must NOT be sliced on its embedded
+        colon. Before the fix, ``custom:llama3.2:3b`` mis-parsed to
+        provider ``custom:llama3.2``, model ``3b`` — a real, reproducible
+        404 against Ollama, not a hypothetical.
+        """
+        from hermes_cli.models import parse_model_input
+
+        monkeypatch.delenv("SOME_KEY", raising=False)
+        with patch("hermes_cli.config.load_config", return_value=_cfg()):
+            provider, model = parse_model_input("custom:llama3.2:3b", "custom")
+        assert provider == "custom"
+        assert model == "llama3.2:3b"
