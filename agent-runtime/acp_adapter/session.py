@@ -196,13 +196,28 @@ class SessionManager:
 
     # ---- public API ---------------------------------------------------------
 
-    def create_session(self, cwd: str = ".") -> SessionState:
-        """Create a new session with a unique ID and a fresh AIAgent."""
+    def create_session(self, cwd: str = ".", system_prompt: str | None = None) -> SessionState:
+        """Create a new session with a unique ID and a fresh AIAgent.
+
+        Args:
+            cwd: Working directory for the session.
+            system_prompt: An optional real, per-session system prompt (e.g.
+                Buzz's persona ``systemPrompt`` captured off the raw
+                ``session/new`` request — see
+                ``acp_adapter.server.HermesACPAgent._pop_pending_system_prompt``).
+                Applied as ``AIAgent.ephemeral_system_prompt``: folded into
+                the *system*-role message on every API call for this
+                session, but never written into the persisted/cached system
+                prompt or the conversation history — i.e. a real system
+                prompt, not text re-injected into user turns.
+        """
         import threading
 
         cwd = _translate_acp_cwd(cwd)
         session_id = str(uuid.uuid4())
         agent = self._make_agent(session_id=session_id, cwd=cwd)
+        if system_prompt:
+            agent.ephemeral_system_prompt = system_prompt
         state = SessionState(
             session_id=session_id,
             agent=agent,

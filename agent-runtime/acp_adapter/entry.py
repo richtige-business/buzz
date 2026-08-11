@@ -270,7 +270,18 @@ def main(argv: list[str] | None = None) -> None:
 
     agent = HermesACPAgent()
     try:
-        asyncio.run(acp.run_agent(agent, use_unstable_protocol=True))
+        # observers=[agent.observe_raw_message]: lets HermesACPAgent see the
+        # raw (pre-pydantic-validation) JSON-RPC params on every incoming
+        # message, which is the only place a non-spec field like Buzz's
+        # ``session/new.systemPrompt`` survives — see the module docstring
+        # in acp_adapter/server.py and _observe_raw_message for why.
+        asyncio.run(
+            acp.run_agent(
+                agent,
+                use_unstable_protocol=True,
+                observers=[agent.observe_raw_message],
+            )
+        )
     except KeyboardInterrupt:
         logger.info("Shutting down (KeyboardInterrupt)")
     except Exception:

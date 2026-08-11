@@ -16,6 +16,7 @@ from typing import Any, Deque, Optional
 from urllib.parse import unquote, urlparse
 
 import acp
+from acp.connection import StreamDirection
 from acp.schema import (
     AgentCapabilities,
     AgentMessageChunk,
@@ -85,6 +86,32 @@ from tools.approval import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Buzz's ACP client (crates/buzz-acp/src/acp.rs, ``build_initialize_params``)
+# requests ``protocolVersion: 2`` and, only when the agent echoes back >= 2
+# (``has_system_prompt_support`` in crates/buzz-acp/src/pool.rs), stops
+# re-injecting the persona's system prompt / agent memory / canvas as
+# "[System]"-labeled plain text on every user turn and instead sends it once,
+# out of band, as a (non-spec) ``systemPrompt`` field on ``session/new``.
+#
+# We now read that field (see ``HermesACPAgent._observe_raw_message`` /
+# ``_pop_pending_system_prompt`` below) and apply it as a real per-session
+# system prompt via ``ephemeral_system_prompt``, so it is safe to earn the
+# "2" we advertise: ``initialize()`` negotiates down to
+# ``min(client-requested, _MAX_SUPPORTED_PROTOCOL_VERSION)``, so any
+# spec-only client that itself asks for protocol version 1 (e.g. Zed, or any
+# other ACP client that hasn't adopted this Buzz-specific extension) still
+# gets back exactly "1" and sees no behavior change. Only a client that
+# itself claims >= 2 (currently: Buzz) receives "2".
+#
+# DO NOT bump this without also verifying ``_observe_raw_message`` /
+# ``_pop_pending_system_prompt`` still runs — see
+# ``tests/acp/test_system_prompt_delivery.py`` for the regression lock: if a
+# future change reports protocol_version >= 2 without also consuming the raw
+# ``systemPrompt`` field, Buzz will (correctly, per its own logic) stop the
+# legacy per-turn injection fallback, and system-prompt delivery to the
+# agent will silently go to zero for every Buzz-managed agent.
+_MAX_SUPPORTED_PROTOCOL_VERSION = 2
 
 
 def _named_custom_provider_catalogs() -> list[tuple[str, str, list[tuple[str, str]]]]:
@@ -638,6 +665,10 @@ class HermesACPAgent(acp.Agent):
         super().__init__()
         self.session_manager = session_manager or SessionManager()
         self._conn: Optional[acp.Client] = None
+        # Raw (pre-pydantic-validation) ``systemPrompt`` values captured off
+        # incoming ``session/new`` JSON-RPC requests, keyed by ``cwd`` —
+        # see ``_observe_raw_message`` / ``_pop_pending_system_prompt``.
+        self._pending_system_prompts: dict[str, Deque[str]] = defaultdict(deque)
 
     # ---- Connection lifecycle -----------------------------------------------
 
@@ -645,6 +676,79 @@ class HermesACPAgent(acp.Agent):
         """Store the client connection for sending session updates."""
         self._conn = conn
         logger.info("ACP client connected")
+
+    def observe_raw_message(self, event: Any) -> None:
+        """Capture the raw ``systemPrompt`` field off incoming ``session/new``.
+
+        Buzz's ``session/new`` request carries a non-spec top-level
+        ``systemPrompt`` string (see module docstring above). The real ACP
+        ``NewSessionRequest`` pydantic model has no such field and pydantic's
+        default ``extra="ignore"`` behavior drops it silently during
+        validation — it never reaches ``new_session(**kwargs)`` no matter
+        what that signature accepts. The only place the raw dict is still
+        available is here, on the wire, before the router validates it.
+
+        Registered as a :mod:`acp.connection` stream observer (see
+        ``acp_adapter/entry.py``), which fires synchronously for every
+        incoming message, strictly before that message is handed to the
+        router/dispatcher — so by the time ``new_session()`` runs for a given
+        ``cwd``, any prompt captured here for that ``cwd`` is already queued.
+        """
+        try:
+            if getattr(event, "direction", None) != StreamDirection.INCOMING:
+                return
+            message = getattr(event, "message", None)
+            if not isinstance(message, dict) or message.get("method") != "session/new":
+                return
+            params = message.get("params")
+            if not isinstance(params, dict):
+                return
+            cwd = params.get("cwd")
+            if not isinstance(cwd, str) or not cwd:
+                return
+            system_prompt = self._extract_raw_system_prompt(params)
+            if system_prompt:
+                self._pending_system_prompts[cwd].append(system_prompt)
+        except Exception:
+            # Never let observer bookkeeping break the connection — worst
+            # case, this session falls back to no captured system prompt.
+            logger.debug("Failed to observe raw session/new message", exc_info=True)
+
+    @staticmethod
+    def _extract_raw_system_prompt(params: dict[str, Any]) -> str | None:
+        """Pull a system prompt string out of a raw ``session/new`` params dict.
+
+        Prefers Buzz's actual (non-spec, top-level) ``systemPrompt`` field.
+        Also checks the spec-sanctioned ``_meta`` extensibility slot
+        (``_meta.systemPrompt`` / ``_meta.buzz.systemPrompt``) so a future,
+        more spec-correct Buzz that moves the field into ``_meta`` (see the
+        recon report) keeps working without another change here.
+        """
+        candidate = params.get("systemPrompt")
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate
+
+        meta = params.get("_meta")
+        if isinstance(meta, dict):
+            candidate = meta.get("systemPrompt")
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate
+            buzz_meta = meta.get("buzz")
+            if isinstance(buzz_meta, dict):
+                candidate = buzz_meta.get("systemPrompt")
+                if isinstance(candidate, str) and candidate.strip():
+                    return candidate
+        return None
+
+    def _pop_pending_system_prompt(self, cwd: str) -> str | None:
+        """Consume (FIFO) the raw system prompt captured for ``cwd``, if any."""
+        pending = self._pending_system_prompts.get(cwd)
+        if not pending:
+            return None
+        value = pending.popleft()
+        if not pending:
+            del self._pending_system_prompts[cwd]
+        return value
 
 
     def _session_modes(self, state: SessionState) -> SessionModeState:
@@ -1143,8 +1247,19 @@ class HermesACPAgent(acp.Agent):
         client_info: Implementation | None = None,
         **kwargs: Any,
     ) -> InitializeResponse:
+        # Negotiate DOWN, never up: report whatever the client itself asked
+        # for, capped at what we actually support. A spec-only client that
+        # requests protocol version 1 (unaware of Buzz's systemPrompt
+        # extension) gets exactly "1" back — zero behavior change. Only a
+        # client that itself claims >= 2 (currently: Buzz, which hardcodes
+        # ``"protocolVersion": 2`` in its initialize request — see
+        # crates/buzz-acp/src/acp.rs build_initialize_params) gets "2",
+        # which now correctly reflects real behavior on our side (see
+        # ``_MAX_SUPPORTED_PROTOCOL_VERSION`` above).
         resolved_protocol_version = (
-            protocol_version if isinstance(protocol_version, int) else acp.PROTOCOL_VERSION
+            min(protocol_version, _MAX_SUPPORTED_PROTOCOL_VERSION)
+            if isinstance(protocol_version, int)
+            else acp.PROTOCOL_VERSION
         )
         auth_methods = build_auth_methods()
 
@@ -1156,7 +1271,7 @@ class HermesACPAgent(acp.Agent):
         )
 
         return InitializeResponse(
-            protocol_version=acp.PROTOCOL_VERSION,
+            protocol_version=resolved_protocol_version,
             agent_info=Implementation(name="hermes-agent", version=HERMES_VERSION),
             agent_capabilities=AgentCapabilities(
                 load_session=True,
@@ -1438,10 +1553,16 @@ class HermesACPAgent(acp.Agent):
         mcp_servers: list | None = None,
         **kwargs: Any,
     ) -> NewSessionResponse:
-        state = self.session_manager.create_session(cwd=cwd)
+        system_prompt = self._pop_pending_system_prompt(cwd)
+        state = self.session_manager.create_session(cwd=cwd, system_prompt=system_prompt)
         await self._register_session_mcp_servers(state, mcp_servers)
         self._schedule_mcp_late_refresh(state)
-        logger.info("New session %s (cwd=%s)", state.session_id, cwd)
+        logger.info(
+            "New session %s (cwd=%s, system_prompt=%s)",
+            state.session_id,
+            cwd,
+            "yes" if system_prompt else "no",
+        )
         self._schedule_available_commands_update(state.session_id)
         self._schedule_usage_update(state)
         return NewSessionResponse(

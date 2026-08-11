@@ -23,6 +23,31 @@ def test_main_enables_unstable_protocol(monkeypatch):
     assert calls["kwargs"]["use_unstable_protocol"] is True
 
 
+def test_main_registers_raw_message_observer_for_system_prompt_capture(monkeypatch):
+    """Regression lock (wiring half): ``main()`` must pass the agent's raw
+    stream observer into ``acp.run_agent`` — this is the only hook that lets
+    ``HermesACPAgent`` see Buzz's non-spec ``session/new.systemPrompt`` field
+    before pydantic validation silently drops it. See
+    ``tests/acp/test_system_prompt_delivery.py`` for the end-to-end lock on
+    what happens with the captured value.
+    """
+    calls = {}
+
+    async def fake_run_agent(agent, **kwargs):
+        calls["agent"] = agent
+        calls["kwargs"] = kwargs
+
+    monkeypatch.setattr(entry, "_setup_logging", lambda: None)
+    monkeypatch.setattr(entry, "_load_env", lambda: None)
+    monkeypatch.setattr(acp, "run_agent", fake_run_agent)
+
+    entry.main([])
+
+    observers = calls["kwargs"].get("observers")
+    assert observers, "acp.run_agent must be called with an 'observers' kwarg"
+    assert calls["agent"].observe_raw_message in observers
+
+
 def test_main_skips_configured_mcp_discovery_when_requested(monkeypatch):
     discovery_calls = []
 
